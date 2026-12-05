@@ -549,6 +549,7 @@ export default function App() {
         {currentScreen === 'CRIME_SCENE' && (
           <CrimeSceneView
             currentCase={activeCase}
+            characterId={activePlayingCharacter.id}
             hotspots={activeCase.hotspots}
             evidenceList={activeCase.evidence}
             activeGlassesMode={activeGlassesMode}

@@ -95,16 +95,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
         {/* Features Row */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 my-4 sm:my-6 max-w-3xl w-full text-left">
-          <div className="p-2.5 sm:p-3 bg-slate-900/80 backdrop-blur-md rounded-xl border border-slate-800">
-            <Compass className="w-4 h-4 text-red-400 mb-1" />
-            <div className="text-xs font-bold text-white">Khảo Sát 2D</div>
-            <div className="text-[10px] sm:text-[11px] text-slate-400">Tương tác hiện trường</div>
+          <div className="p-2.5 sm:p-3 bg-slate-900/80 backdrop-blur-md rounded-xl border border-cyan-500/40">
+            <Compass className="w-4 h-4 text-cyan-400 mb-1" />
+            <div className="text-xs font-bold text-white">Đồ Họa 3D</div>
+            <div className="text-[10px] sm:text-[11px] text-slate-400">Xoay & soi hiện trường 3D</div>
           </div>
 
           <div className="p-2.5 sm:p-3 bg-slate-900/80 backdrop-blur-md rounded-xl border border-slate-800">
-            <Volume2 className="w-4 h-4 text-blue-400 mb-1" />
-            <div className="text-xs font-bold text-white">Lồng Tiếng</div>
-            <div className="text-[10px] sm:text-[11px] text-slate-400">Giọng từng nhân vật</div>
+            <Music className="w-4 h-4 text-blue-400 mb-1" />
+            <div className="text-xs font-bold text-white">Nhạc Movie 29</div>
+            <div className="text-[10px] sm:text-[11px] text-slate-400">Âm thanh kịch tính</div>
           </div>
 
           <div className="p-2.5 sm:p-3 bg-slate-900/80 backdrop-blur-md rounded-xl border border-slate-800">
@@ -116,7 +116,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           <div className="p-2.5 sm:p-3 bg-slate-900/80 backdrop-blur-md rounded-xl border border-slate-800">
             <Shield className="w-4 h-4 text-amber-400 mb-1" />
             <div className="text-xs font-bold text-white">Bảo Bối Agasa</div>
-            <div className="text-[10px] sm:text-[11px] text-slate-400">Nơ đổi giọng & kính</div>
+            <div className="text-[10px] sm:text-[11px] text-slate-400">Quét UV & phá án</div>
           </div>
         </div>
 

@@ -13,6 +13,7 @@
   "dependencies": {
     "@google/genai": "*",
     "@tailwindcss/vite": "^4.0.0",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^4.3.4",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
@@ -20,6 +21,7 @@
     "motion": "^12.4.7",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "three": "^0.187.0",
     "vite": "^6.1.0"
   },
   "devDependencies": {
