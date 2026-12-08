@@ -13,6 +13,8 @@ import { EvidenceNotebook } from './components/EvidenceNotebook';
 import { SuspectsDossier } from './components/SuspectsDossier';
 import { InterrogationRoom } from './components/InterrogationRoom';
 import { CityMapModal } from './components/CityMapModal';
+import { CityLocationView } from './components/CityLocationView';
+import { RacingTrackView } from './components/RacingTrackView';
 import { RealTimePuzzleModal } from './components/RealTimePuzzleModal';
 import { DeductionClimaxModal } from './components/DeductionClimaxModal';
 import { EvidenceCustomizerModal } from './components/EvidenceCustomizerModal';
@@ -25,6 +27,7 @@ import { AdminControlPanelModal } from './components/AdminControlPanelModal';
 import { SettingsModal } from './components/SettingsModal';
 import { conanAudio } from './audio/conanSoundEngine';
 import { Trophy, ArrowRight, RotateCcw } from 'lucide-react';
+import { LeaderboardEntry, syncPlayerToServerLeaderboard } from './data/leaderboardServer';
 
 export default function App() {
   const [currentScreen, setCurrentScreen] = useState<GameScreen>('TITLE');
@@ -339,12 +342,31 @@ export default function App() {
 
   // Modals & Gadget toggles
   const [isMapOpen, setIsMapOpen] = useState<boolean>(false);
+  const [activeMapLocationId, setActiveMapLocationId] = useState<string>('LOC_CRIME_SCENE');
+  const [detectiveEnergy, setDetectiveEnergy] = useState<number>(() => {
+    const saved = localStorage.getItem('detective_energy');
+    const parsed = saved !== null ? parseInt(saved, 10) : 75;
+    return Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) : 75;
+  });
   const [isPuzzleOpen, setIsPuzzleOpen] = useState<boolean>(false);
   const [isDeductionOpen, setIsDeductionOpen] = useState<boolean>(false);
   const [isMusicManagerOpen, setIsMusicManagerOpen] = useState<boolean>(false);
   const [isCaseSolvedModal, setIsCaseSolvedModal] = useState<boolean>(false);
   const [activeGlassesMode, setActiveGlassesMode] = useState<boolean>(false);
   const [isPixelBWMode, setIsPixelBWMode] = useState<boolean>(false);
+
+  // Global Detective Leaderboard (localStorage simulated server synced with player progress)
+  const [leaderboardEntries, setLeaderboardEntries] = useState<LeaderboardEntry[]>(() =>
+    syncPlayerToServerLeaderboard(userProfile, activePlayingCharacter)
+  );
+
+  React.useEffect(() => {
+    setLeaderboardEntries(syncPlayerToServerLeaderboard(userProfile, activePlayingCharacter));
+  }, [userProfile, activePlayingCharacter]);
+
+  const handleRefreshLeaderboard = () => {
+    setLeaderboardEntries(syncPlayerToServerLeaderboard(userProfile, activePlayingCharacter));
+  };
 
   const rawActiveCase = cases[currentCaseIndex];
 
@@ -411,16 +433,36 @@ export default function App() {
 
   const activeSuspect = activeCase.suspects.find(s => s.id === activeInterrogationSuspectId) || activeCase.suspects[0];
 
-  // City Map Location Travel
+  // City Map Location Travel: teleport directly to the chosen location!
   const handleSelectMapLocation = (locId: string) => {
     setIsMapOpen(false);
+    setActiveMapLocationId(locId);
+    conanAudio.playClueFound();
     if (locId === 'LOC_CRIME_SCENE') {
       setCurrentScreen('CRIME_SCENE');
-    } else if (locId === 'LOC_MORI_AGENCY' || locId === 'LOC_POLICE_HQ') {
-      setCurrentScreen('SUSPECTS');
+    } else if (locId === 'LOC_RACING_CIRCUIT') {
+      setCurrentScreen('RACING');
     } else {
-      setCurrentScreen('CRIME_SCENE');
+      setCurrentScreen('CITY_LOCATION');
     }
+  };
+
+  // Dining at Café Poirot or Quán Sushi Beika Iroha
+  const handleEatMeal = (cost: number, energyGain: number): boolean => {
+    if (cost > conanCoins) return false;
+    if (cost > 0) {
+      setConanCoins((prev) => {
+        const nextCoins = Math.max(0, prev - cost);
+        localStorage.setItem('conan_coins', nextCoins.toString());
+        return nextCoins;
+      });
+    }
+    setDetectiveEnergy((prev) => {
+      const nextEnergy = Math.min(100, prev + energyGain);
+      localStorage.setItem('detective_energy', nextEnergy.toString());
+      return nextEnergy;
+    });
+    return true;
   };
 
   // Puzzle success
@@ -543,6 +585,9 @@ export default function App() {
             customEvidenceCounts={customEvidenceCounts}
             onUpdateCustomCount={handleUpdateCustomCount}
             onOpenCustomizerModal={() => setIsEvidenceCustomizerOpen(true)}
+            leaderboardEntries={leaderboardEntries}
+            onRefreshLeaderboard={handleRefreshLeaderboard}
+            onOpenRacing={() => setCurrentScreen('RACING')}
           />
         )}
 
@@ -586,10 +631,48 @@ export default function App() {
             isPixelBWMode={isPixelBWMode}
           />
         )}
+
+        {currentScreen === 'CITY_LOCATION' && (
+          <CityLocationView
+            locationId={activeMapLocationId}
+            conanCoins={conanCoins}
+            energy={detectiveEnergy}
+            onEatMeal={(cost, gain) => handleEatMeal(cost, gain)}
+            onNavigateScreen={(screen) => setCurrentScreen(screen)}
+            onTravelToLocation={handleSelectMapLocation}
+            onOpenMap={() => setIsMapOpen(true)}
+            onOpenShop={() => setIsShopModalOpen(true)}
+            onOpenForensics={() => setIsForensicsLabOpen(true)}
+            onOpenCharacters={() => setIsCharacterSelectModalOpen(true)}
+          />
+        )}
+
+        {currentScreen === 'RACING' && (
+          <RacingTrackView
+            conanCoins={conanCoins}
+            onSpendCoins={(amount) => {
+              if (conanCoins < amount) return false;
+              setConanCoins((prev) => {
+                const next = Math.max(0, prev - amount);
+                localStorage.setItem('conan_coins', next.toString());
+                return next;
+              });
+              return true;
+            }}
+            onEarnCoins={(amount) => {
+              setConanCoins((prev) => {
+                const next = prev + amount;
+                localStorage.setItem('conan_coins', next.toString());
+                return next;
+              });
+            }}
+            onBack={() => setCurrentScreen('TITLE')}
+          />
+        )}
       </main>
 
-      {/* Gadget Toolbar (Always accessible during play) */}
-      {currentScreen !== 'TITLE' && (
+      {/* Gadget Toolbar (Always accessible during investigation screens) */}
+      {currentScreen !== 'TITLE' && currentScreen !== 'RACING' && (
         <GadgetToolbar
           activeGlassesMode={activeGlassesMode}
           onToggleGlasses={() => {
@@ -636,6 +719,7 @@ export default function App() {
       {/* City Map Modal */}
       {isMapOpen && (
         <CityMapModal
+          currentLocationId={activeMapLocationId}
           onSelectLocation={handleSelectMapLocation}
           onClose={() => setIsMapOpen(false)}
           isPixelBWMode={isPixelBWMode}

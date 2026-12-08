@@ -1,6 +1,6 @@
 import React from 'react';
 import { GameScreen, UserProfile } from '../types';
-import { Compass, BookOpen, Users, MapPin, Sparkles, Volume2, VolumeX, Music, Home, Lightbulb, ShoppingBag, FlaskConical, User, ShieldCheck, Sliders } from 'lucide-react';
+import { Compass, BookOpen, Users, MapPin, Sparkles, Volume2, VolumeX, Music, Home, Lightbulb, ShoppingBag, FlaskConical, User, ShieldCheck, Sliders, Flag } from 'lucide-react';
 import { conanAudio } from '../audio/conanSoundEngine';
 
 import { DetectiveCharacter } from '../data/charactersData';
@@ -134,11 +134,21 @@ export const TopNav: React.FC<TopNavProps> = ({
           <button
             onClick={() => setScreen('MAP')}
             className={`flex items-center gap-2 hover:text-white transition-colors whitespace-nowrap shrink-0 py-1 cursor-pointer ${
-              currentScreen === 'MAP' ? 'text-red-400 border-b-2 border-red-500 font-semibold' : ''
+              currentScreen === 'MAP' || currentScreen === 'CITY_LOCATION' ? 'text-red-400 border-b-2 border-red-500 font-semibold' : ''
             }`}
           >
             <MapPin className="w-4 h-4" />
             <span>Bản Đồ Beika</span>
+          </button>
+
+          <button
+            onClick={() => setScreen('RACING')}
+            className={`flex items-center gap-2 hover:text-white transition-colors whitespace-nowrap shrink-0 py-1 cursor-pointer ${
+              currentScreen === 'RACING' ? 'text-red-400 border-b-2 border-red-500 font-semibold' : ''
+            }`}
+          >
+            <Flag className="w-4 h-4 text-amber-400" />
+            <span>Trường Đua</span>
           </button>
         </nav>
 
@@ -303,12 +313,22 @@ export const TopNav: React.FC<TopNavProps> = ({
 
         <button
           onClick={() => setScreen('MAP')}
-          className={`flex flex-col items-center justify-center min-w-[56px] py-1 px-2 rounded-xl text-[10px] font-bold transition-all cursor-pointer ${
-            currentScreen === 'MAP' ? 'text-red-400 bg-red-950/40' : 'text-slate-400 hover:text-slate-200'
+          className={`flex flex-col items-center justify-center min-w-[52px] py-1 px-1.5 rounded-xl text-[10px] font-bold transition-all cursor-pointer ${
+            currentScreen === 'MAP' || currentScreen === 'CITY_LOCATION' ? 'text-red-400 bg-red-950/40' : 'text-slate-400 hover:text-slate-200'
           }`}
         >
           <MapPin className="w-5 h-5 mb-0.5" />
           <span>Bản Đồ</span>
+        </button>
+
+        <button
+          onClick={() => setScreen('RACING')}
+          className={`flex flex-col items-center justify-center min-w-[52px] py-1 px-1.5 rounded-xl text-[10px] font-bold transition-all cursor-pointer ${
+            currentScreen === 'RACING' ? 'text-amber-400 bg-amber-950/40' : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Flag className="w-5 h-5 mb-0.5" />
+          <span>Đua Xe</span>
         </button>
       </nav>
     </>

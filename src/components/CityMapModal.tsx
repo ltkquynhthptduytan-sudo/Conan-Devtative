@@ -1,23 +1,27 @@
 import React, { useState } from 'react';
 import { MapLocation } from '../types';
 import { BEIKA_LOCATIONS } from '../data/mapData';
-import { MapPin, Navigation, MessageCircle, X } from 'lucide-react';
+import { MapPin, Navigation, MessageCircle, X, Coffee, UtensilsCrossed, Flag } from 'lucide-react';
 import { conanAudio } from '../audio/conanSoundEngine';
 import { conanVoice } from '../audio/voiceEngine';
 import { GAME_IMAGES } from '../assets/images';
 
 interface CityMapModalProps {
+  currentLocationId?: string;
   onSelectLocation: (locId: string) => void;
   onClose: () => void;
   isPixelBWMode?: boolean;
 }
 
 export const CityMapModal: React.FC<CityMapModalProps> = ({
+  currentLocationId,
   onSelectLocation,
   onClose,
   isPixelBWMode = true,
 }) => {
-  const [selectedLoc, setSelectedLoc] = useState<MapLocation>(BEIKA_LOCATIONS[0]);
+  const [selectedLoc, setSelectedLoc] = useState<MapLocation>(
+    () => BEIKA_LOCATIONS.find((l) => l.id === currentLocationId) || BEIKA_LOCATIONS[0]
+  );
   const mapImage = GAME_IMAGES.cityMap || '/assets/images/beika_city_map_1792666678247.jpg';
 
   const handlePinClick = (loc: MapLocation) => {
@@ -34,6 +38,14 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
     }
   };
 
+  const renderPinIcon = (locId: string, isSelected: boolean) => {
+    const cls = `w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-white' : 'text-red-400'}`;
+    if (locId === 'LOC_POIROT') return <Coffee className={cls} />;
+    if (locId === 'LOC_SUSHI_IROHA') return <UtensilsCrossed className={cls} />;
+    if (locId === 'LOC_RACING_CIRCUIT') return <Flag className={cls} />;
+    return <MapPin className={cls} />;
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-slate-950/85 backdrop-blur-md animate-fade-in">
       <div className="w-full max-w-5xl h-[92vh] sm:h-[85vh] bg-slate-900 border border-slate-700 rounded-3xl shadow-2xl flex flex-col overflow-hidden text-slate-100">
@@ -45,12 +57,14 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
             </div>
             <div>
               <h2 className="text-sm sm:text-lg font-bold text-white">Bản Đồ Thành Phố Beika</h2>
-              <p className="text-[10px] sm:text-xs text-slate-400">Di chuyển nhanh giữa các cứ điểm</p>
+              <p className="text-[10px] sm:text-xs text-slate-400">
+                Chọn địa điểm bất kỳ rồi bấm di chuyển để dịch chuyển tới ngay
+              </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition-colors"
+            className="p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -85,17 +99,21 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
                 <button
                   key={loc.id}
                   onClick={() => handlePinClick(loc)}
+                  onDoubleClick={() => {
+                    onSelectLocation(loc.id);
+                    onClose();
+                  }}
                   style={{ left: `${loc.coordinates.x}%`, top: `${loc.coordinates.y}%` }}
                   className="absolute -translate-x-1/2 -translate-y-1/2 group z-20 focus:outline-none p-1 cursor-pointer touch-manipulation"
                 >
                   <div
-                    className={`flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1 rounded-full text-[10px] sm:text-xs font-bold transition-all ${
+                    className={`flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1 rounded-full text-[10px] sm:text-xs font-bold transition-all whitespace-nowrap ${
                       isSelected
                         ? 'bg-red-600 text-white shadow-xl shadow-red-950 scale-110 ring-2 ring-white'
                         : 'bg-slate-900/90 text-slate-200 border border-slate-700 hover:bg-slate-800'
                     }`}
                   >
-                    <MapPin className={`w-3.5 h-3.5 ${isSelected ? 'text-white' : 'text-red-400'}`} />
+                    {renderPinIcon(loc.id, isSelected)}
                     <span>{loc.name}</span>
                   </div>
                 </button>
@@ -145,9 +163,9 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
                   onSelectLocation(selectedLoc.id);
                   onClose();
                 }}
-                className="w-full py-3 bg-red-600 hover:bg-red-500 text-white font-bold text-xs rounded-xl shadow-lg shadow-red-950/40 transition-all uppercase tracking-wider active:scale-95 cursor-pointer"
+                className="w-full py-3 px-4 bg-red-600 hover:bg-red-500 text-white font-bold text-xs rounded-xl shadow-lg shadow-red-950/40 transition-all uppercase tracking-wider active:scale-95 cursor-pointer"
               >
-                Di Chuyển Đến Địa Điểm Này
+                Dịch Chuyển Đến: {selectedLoc.name}
               </button>
             </div>
           </div>

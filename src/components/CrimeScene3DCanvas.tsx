@@ -18,6 +18,7 @@ import {
   Eye,
   EyeOff,
   RotateCcw,
+  RotateCw,
   Compass,
   ChevronDown,
   ChevronUp,
@@ -30,6 +31,10 @@ import {
   ArrowRight,
   Footprints,
   Sliders,
+  Maximize2,
+  Minimize2,
+  Gamepad2,
+  Zap,
 } from 'lucide-react';
 
 interface CrimeScene3DCanvasProps {
@@ -39,6 +44,8 @@ interface CrimeScene3DCanvasProps {
   evidenceList: EvidenceItem[];
   activeSceneIndex: number;
   activeGlassesMode: boolean;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
   onSelectHotspot: (hotspot: Hotspot) => void;
   onChangeSceneIndex: (idx: number) => void;
 }
@@ -52,6 +59,8 @@ const _moveDir = new THREE.Vector3();
 const _groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const _groundHit = new THREE.Vector3();
 const _prevTarget = new THREE.Vector3();
+const _upAxis = new THREE.Vector3(0, 1, 0);
+const _camOrbitOffset = new THREE.Vector3();
 
 function disposeGroupResources(group: THREE.Object3D) {
   group.traverse((obj) => {
@@ -143,6 +152,8 @@ export const CrimeScene3DCanvas: React.FC<CrimeScene3DCanvasProps> = ({
   evidenceList,
   activeSceneIndex,
   activeGlassesMode,
+  isFullscreen = false,
+  onToggleFullscreen,
   onSelectHotspot,
   onChangeSceneIndex,
 }) => {
@@ -156,6 +167,19 @@ export const CrimeScene3DCanvas: React.FC<CrimeScene3DCanvasProps> = ({
   const [isOverview, setIsOverview] = useState<boolean>(false);
   const [isFirstPerson, setIsFirstPerson] = useState<boolean>(false);
   const [isDockCollapsed, setIsDockCollapsed] = useState<boolean>(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
+  const [showMobileControls, setShowMobileControls] = useState<boolean>(true);
+  const [mobileSprint, setMobileSprint] = useState<boolean>(false);
+  const [padUiState, setPadUiState] = useState<{
+    up: boolean;
+    down: boolean;
+    left: boolean;
+    right: boolean;
+  }>({ up: false, down: false, left: false, right: false });
+  const [camRotUi, setCamRotUi] = useState<{ left: boolean; right: boolean }>({
+    left: false,
+    right: false,
+  });
   const [webglError, setWebglError] = useState<string | null>(null);
   const [shaderSettings, setShaderSettings] = useState<ShaderSettings>(DEFAULT_SHADER_SETTINGS);
   const [isShaderModalOpen, setIsShaderModalOpen] = useState<boolean>(false);
@@ -168,6 +192,7 @@ export const CrimeScene3DCanvas: React.FC<CrimeScene3DCanvasProps> = ({
     activeSceneIndex,
     activeGlassesMode,
     onSelectHotspot,
+    onToggleFullscreen,
     showPins,
     isOverview,
     isFirstPerson,
@@ -182,6 +207,7 @@ export const CrimeScene3DCanvas: React.FC<CrimeScene3DCanvasProps> = ({
     activeSceneIndex,
     activeGlassesMode,
     onSelectHotspot,
+    onToggleFullscreen,
     showPins,
     isOverview,
     isFirstPerson,
@@ -189,16 +215,23 @@ export const CrimeScene3DCanvas: React.FC<CrimeScene3DCanvasProps> = ({
     shaderSettings,
   };
 
-  // Input state (keyboard + virtual D-pad + click-to-walk target)
+  // Input state (keyboard + virtual D-pad + mobile camera orbit + click-to-walk target)
   const inputRef = useRef<{
     keys: Set<string>;
     pad: { up: boolean; down: boolean; left: boolean; right: boolean };
+    camRot: { left: boolean; right: boolean };
+    mobileSprint: boolean;
     walkTarget: THREE.Vector2 | null;
   }>({
     keys: new Set<string>(),
     pad: { up: false, down: false, left: false, right: false },
+    camRot: { left: false, right: false },
+    mobileSprint: false,
     walkTarget: null,
   });
+
+  const dpadRef = useRef<HTMLDivElement | null>(null);
+  const dpadPointerIdRef = useRef<number | null>(null);
 
   const pinElsRef = useRef<Record<string, HTMLButtonElement | null>>({});
 
@@ -600,6 +633,9 @@ export const CrimeScene3DCanvas: React.FC<CrimeScene3DCanvasProps> = ({
           e.preventDefault();
           setIsOverview(false);
           setIsFirstPerson((prev) => !prev);
+        } else if (code === 'KeyF' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          propsRef.current.onToggleFullscreen?.();
         }
       };
 
@@ -607,8 +643,18 @@ export const CrimeScene3DCanvas: React.FC<CrimeScene3DCanvasProps> = ({
         inputRef.current.keys.delete(e.code);
       };
 
+      const onWindowBlur = () => {
+        inputRef.current.keys.clear();
+        inputRef.current.pad = { up: false, down: false, left: false, right: false };
+        inputRef.current.camRot = { left: false, right: false };
+        dpadPointerIdRef.current = null;
+        setPadUiState({ up: false, down: false, left: false, right: false });
+        setCamRotUi({ left: false, right: false });
+      };
+
       window.addEventListener('keydown', onKeyDown);
       window.addEventListener('keyup', onKeyUp);
+      window.addEventListener('blur', onWindowBlur);
 
       // Raycaster for Hotspots AND Click-to-Walk Floor
       const raycaster = new THREE.Raycaster();
@@ -789,12 +835,12 @@ export const CrimeScene3DCanvas: React.FC<CrimeScene3DCanvasProps> = ({
         const eng = engineRef.current;
         if (eng && eng.builtScene) {
           // --- 1. Player Movement (Keyboard / D-Pad / Click-to-Walk) ---
-          const { keys, pad, walkTarget } = inputRef.current;
+          const { keys, pad, camRot, mobileSprint: isMobileSprint, walkTarget } = inputRef.current;
           const up = keys.has('KeyW') || keys.has('ArrowUp') || pad.up;
           const down = keys.has('KeyS') || keys.has('ArrowDown') || pad.down;
           const left = keys.has('KeyA') || keys.has('ArrowLeft') || pad.left;
           const right = keys.has('KeyD') || keys.has('ArrowRight') || pad.right;
-          const sprinting = keys.has('ShiftLeft') || keys.has('ShiftRight');
+          const sprinting = keys.has('ShiftLeft') || keys.has('ShiftRight') || isMobileSprint;
 
           _moveDir.set(0, 0, 0);
 
@@ -881,6 +927,16 @@ export const CrimeScene3DCanvas: React.FC<CrimeScene3DCanvasProps> = ({
             eng.camera.position.y += nextTy - _prevTarget.y;
             eng.camera.position.z += nextTz - _prevTarget.z;
             eng.controls.target.set(nextTx, nextTy, nextTz);
+          }
+
+          // Mobile camera orbit buttons (left/right rotation around player/eye target)
+          if (camRot.left || camRot.right) {
+            eng.transitionGoal = null;
+            const rotSpeed = propsRef.current.isFirstPerson ? 1.8 : 1.55;
+            const angleDelta = ((camRot.left ? 1 : 0) - (camRot.right ? 1 : 0)) * rotSpeed * dt;
+            _camOrbitOffset.copy(eng.camera.position).sub(eng.controls.target);
+            _camOrbitOffset.applyAxisAngle(_upAxis, angleDelta);
+            eng.camera.position.copy(eng.controls.target).add(_camOrbitOffset);
           }
 
           eng.controls.update();
@@ -970,6 +1026,7 @@ export const CrimeScene3DCanvas: React.FC<CrimeScene3DCanvasProps> = ({
         resizeObserver.disconnect();
         window.removeEventListener('keydown', onKeyDown);
         window.removeEventListener('keyup', onKeyUp);
+        window.removeEventListener('blur', onWindowBlur);
         controls.removeEventListener('start', onControlStart);
         renderer.domElement.removeEventListener('pointerdown', onPointerDown);
         renderer.domElement.removeEventListener('pointermove', onPointerMove);
@@ -1086,9 +1143,19 @@ export const CrimeScene3DCanvas: React.FC<CrimeScene3DCanvasProps> = ({
     return Boolean(ev?.collected);
   };
 
-  const setPadDir = (dir: 'up' | 'down' | 'left' | 'right', active: boolean) => {
-    inputRef.current.pad[dir] = active;
-    if (active) {
+  const applyPadDirs = (next: { up: boolean; down: boolean; left: boolean; right: boolean }) => {
+    const cur = inputRef.current.pad;
+    if (
+      cur.up === next.up &&
+      cur.down === next.down &&
+      cur.left === next.left &&
+      cur.right === next.right
+    ) {
+      return;
+    }
+    inputRef.current.pad = next;
+    setPadUiState(next);
+    if (next.up || next.down || next.left || next.right) {
       inputRef.current.walkTarget = null;
       if (engineRef.current) {
         engineRef.current.walkMarker.visible = false;
@@ -1097,6 +1164,65 @@ export const CrimeScene3DCanvas: React.FC<CrimeScene3DCanvasProps> = ({
       }
       setIsOverview(false);
     }
+  };
+
+  const updateDpadFromPointer = (clientX: number, clientY: number) => {
+    const el = dpadRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const cx = rect.left + rect.width * 0.5;
+    const cy = rect.top + rect.height * 0.5;
+    const dx = clientX - cx;
+    const dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 11) {
+      applyPadDirs({ up: false, down: false, left: false, right: false });
+      return;
+    }
+    applyPadDirs({
+      up: dy < -11 && Math.abs(dy) >= Math.abs(dx) * 0.42,
+      down: dy > 11 && Math.abs(dy) >= Math.abs(dx) * 0.42,
+      left: dx < -11 && Math.abs(dx) >= Math.abs(dy) * 0.42,
+      right: dx > 11 && Math.abs(dx) >= Math.abs(dy) * 0.42,
+    });
+  };
+
+  const handleDpadPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dpadPointerIdRef.current = e.pointerId;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if synthetic event lacks pointer capture
+    }
+    updateDpadFromPointer(e.clientX, e.clientY);
+  };
+
+  const handleDpadPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (dpadPointerIdRef.current !== e.pointerId) return;
+    e.preventDefault();
+    updateDpadFromPointer(e.clientX, e.clientY);
+  };
+
+  const handleDpadPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (dpadPointerIdRef.current !== null && dpadPointerIdRef.current !== e.pointerId) return;
+    dpadPointerIdRef.current = null;
+    applyPadDirs({ up: false, down: false, left: false, right: false });
+  };
+
+  const setCamRotDir = (dir: 'left' | 'right', active: boolean) => {
+    if (inputRef.current.camRot[dir] === active) return;
+    inputRef.current.camRot[dir] = active;
+    setCamRotUi({ ...inputRef.current.camRot });
+  };
+
+  const toggleMobileSprint = () => {
+    setMobileSprint((prev) => {
+      const next = !prev;
+      inputRef.current.mobileSprint = next;
+      return next;
+    });
   };
 
   if (webglError) {
@@ -1157,42 +1283,318 @@ export const CrimeScene3DCanvas: React.FC<CrimeScene3DCanvasProps> = ({
         </div>
       )}
 
-      {/* Top-Left Static Walk Guide & Luminol Badge */}
-      <div className="pointer-events-none absolute top-3 left-3 z-20 flex flex-col gap-1.5">
-        <div className="flex items-center gap-2 px-2.5 py-1 bg-slate-950/88 border border-slate-700 rounded-lg text-[10px] sm:text-[11px] font-mono text-slate-200 shadow-lg">
+      {/* Top-Left HUD: Desktop Guide + Mobile Compact Menu Toggle + Luminol Status */}
+      <div className="absolute top-3 left-3 z-20 flex flex-col items-start gap-1.5 pointer-events-none">
+        {/* Desktop Walk Hint */}
+        <div className="hidden lg:flex items-center gap-2 px-2.5 py-1 bg-slate-950/88 border border-slate-700 rounded-lg text-[11px] font-mono text-slate-200 shadow-lg">
           <Footprints className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-          <span>WASD / Chạm sàn đi quanh · Phím C đổi góc 1P/3P</span>
+          <span>WASD / Chạm sàn · C đổi góc 1P/3P · F Toàn màn hình</span>
+        </div>
+
+        {/* Mobile/Tablet Quick 3D Scene Menu Toggle (keeps bottom corners 100% open for thumbs) */}
+        <div className="lg:hidden pointer-events-auto relative">
+          <button
+            onClick={() => setIsMobileMenuOpen((v) => !v)}
+            className="flex items-center gap-1.5 min-h-[40px] px-2.5 py-1.5 bg-slate-950/90 border border-slate-700 hover:border-cyan-400 rounded-xl text-xs font-bold text-slate-100 shadow-xl cursor-pointer touch-manipulation whitespace-nowrap"
+          >
+            <Compass className="w-4 h-4 text-red-400 shrink-0" />
+            <span>Khu {activeSceneIndex + 1} · Điều Khiển</span>
+            {isMobileMenuOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+
+          {isMobileMenuOpen && (
+            <div className="mt-1.5 w-[240px] p-2 bg-slate-950/95 backdrop-blur-md border border-slate-700 rounded-xl shadow-2xl flex flex-col gap-1.5">
+              <div className="grid grid-cols-3 gap-1">
+                {[0, 1, 2].map((idx) => {
+                  const active = !isOverview && activeSceneIndex === idx;
+                  return (
+                    <button
+                      key={idx}
+                      onClick={() => {
+                        setIsOverview(false);
+                        onChangeSceneIndex(idx);
+                        engineRef.current?.goToPreset(idx, true);
+                        setIsMobileMenuOpen(false);
+                      }}
+                      className={`py-2 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-red-600 border-red-400 text-white'
+                          : 'bg-slate-900 border-slate-700 text-slate-300'
+                      }`}
+                    >
+                      Khu {idx + 1}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-2 gap-1">
+                <button
+                  onClick={() => {
+                    setIsOverview(true);
+                    engineRef.current?.goToPreset(-1, false);
+                    setIsMobileMenuOpen(false);
+                  }}
+                  className={`py-2 px-2 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                    isOverview
+                      ? 'bg-amber-600 border-amber-400 text-white'
+                      : 'bg-slate-900 border-slate-700 text-slate-300'
+                  }`}
+                >
+                  Toàn Cảnh
+                </button>
+                <button
+                  onClick={() => {
+                    setIsOverview(false);
+                    engineRef.current?.goToPreset(activeSceneIndex, false);
+                    setIsMobileMenuOpen(false);
+                  }}
+                  className="flex items-center justify-center gap-1 py-2 px-2 rounded-lg text-[11px] font-bold bg-slate-900 border border-slate-700 text-slate-300 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Về NV</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1">
+                <button
+                  onClick={() => setShowPins((v) => !v)}
+                  className={`flex items-center justify-center gap-1 py-2 px-2 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                    showPins
+                      ? 'bg-emerald-950/90 border-emerald-500/60 text-emerald-300'
+                      : 'bg-slate-900 border-slate-700 text-slate-400'
+                  }`}
+                >
+                  {showPins ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                  <span>{showPins ? 'Ẩn Nhãn' : 'Hiện Nhãn'}</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setShowMobileControls((v) => !v);
+                    setIsMobileMenuOpen(false);
+                  }}
+                  className={`flex items-center justify-center gap-1 py-2 px-2 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                    showMobileControls
+                      ? 'bg-cyan-950/90 border-cyan-500/60 text-cyan-300'
+                      : 'bg-slate-900 border-slate-700 text-slate-400'
+                  }`}
+                >
+                  <Gamepad2 className="w-3.5 h-3.5" />
+                  <span>{showMobileControls ? 'Ẩn Phím' : 'Hiện Phím'}</span>
+                </button>
+              </div>
+
+              <button
+                onClick={() => {
+                  setIsShaderModalOpen(true);
+                  setIsMobileMenuOpen(false);
+                }}
+                className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-[11px] font-bold bg-slate-900 border border-slate-700 text-cyan-300 cursor-pointer"
+              >
+                <Sliders className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Unity &amp; Shader</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {activeGlassesMode && (
-          <div className="flex items-center gap-2 px-2.5 py-1 bg-cyan-950/90 border border-cyan-400/70 rounded-lg text-[11px] font-mono font-bold text-cyan-200 shadow-lg w-fit">
+          <div className="flex items-center gap-2 px-2.5 py-1 bg-cyan-950/90 border border-cyan-400/70 rounded-lg text-[10px] sm:text-[11px] font-mono font-bold text-cyan-200 shadow-lg w-fit">
             <Sparkles className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
-            <span>KÍNH LUMINOL 3D ĐANG BẬT — QUÉT DẤU VẾT UV</span>
+            <span>KÍNH LUMINOL 3D ĐANG BẬT</span>
           </div>
         )}
       </div>
 
-      {/* Top-Right Dedicated Eye Button for Mobile & Desktop 1P/3P Perspective Toggle */}
-      <button
-        onClick={() => {
-          setIsOverview(false);
-          setIsFirstPerson((prev) => !prev);
-        }}
-        className={`absolute top-3 right-3 z-20 flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold shadow-xl cursor-pointer transition-colors touch-manipulation ${
-          isFirstPerson
-            ? 'bg-cyan-600 border-cyan-300 text-white'
-            : 'bg-slate-950/90 border-slate-700 text-slate-100 hover:border-cyan-400'
-        }`}
-        title="Đổi góc nhìn thứ nhất (1P) / thứ ba (3P) — Phím C"
-      >
-        <Eye className={`w-4 h-4 ${isFirstPerson ? 'text-white' : 'text-cyan-400'}`} />
-        <span>{isFirstPerson ? 'Góc 1P (C)' : 'Góc 3P (C)'}</span>
-      </button>
+      {/* Top-Right Dedicated Buttons: 1P/3P Perspective Toggle + Fullscreen Toggle */}
+      <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5 sm:gap-2">
+        <button
+          onClick={() => {
+            setIsOverview(false);
+            setIsFirstPerson((prev) => !prev);
+          }}
+          className={`flex items-center gap-1.5 min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-xl border text-xs font-bold shadow-xl cursor-pointer transition-colors touch-manipulation whitespace-nowrap shrink-0 ${
+            isFirstPerson
+              ? 'bg-cyan-600 border-cyan-300 text-white'
+              : 'bg-slate-950/90 border-slate-700 text-slate-100 hover:border-cyan-400'
+          }`}
+          title="Đổi góc nhìn thứ nhất (1P) / thứ ba (3P) — Phím C"
+        >
+          <Eye className={`w-4 h-4 shrink-0 ${isFirstPerson ? 'text-white' : 'text-cyan-400'}`} />
+          <span className="sm:hidden">{isFirstPerson ? '1P' : '3P'}</span>
+          <span className="hidden sm:inline">{isFirstPerson ? 'Góc 1P (C)' : 'Góc 3P (C)'}</span>
+        </button>
 
-      {/* Collapsible Bottom 3D Movement & Camera Dock */}
-      <div className="absolute bottom-5 sm:bottom-6 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center max-w-[97%]">
-        {/* Proximity Action Prompt right above Dock when standing near a clue */}
-        {nearbyHotspot && (
+        {onToggleFullscreen && (
+          <button
+            onClick={onToggleFullscreen}
+            className={`flex items-center gap-1.5 min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-xl border text-xs font-bold shadow-xl cursor-pointer transition-colors touch-manipulation whitespace-nowrap shrink-0 ${
+              isFullscreen
+                ? 'bg-cyan-600 border-cyan-300 text-white'
+                : 'bg-slate-950/90 border-slate-700 text-slate-100 hover:border-cyan-400'
+            }`}
+            title={isFullscreen ? 'Thu nhỏ màn hình (Esc / F)' : 'Mở toàn màn hình (F)'}
+          >
+            {isFullscreen ? (
+              <Minimize2 className="w-4 h-4 text-white shrink-0" />
+            ) : (
+              <Maximize2 className="w-4 h-4 text-cyan-400 shrink-0" />
+            )}
+            <span className="sm:hidden">{isFullscreen ? 'Thu Nhỏ' : 'Toàn MH'}</span>
+            <span className="hidden sm:inline">{isFullscreen ? 'Thu Nhỏ (Esc)' : 'Toàn Màn Hình (F)'}</span>
+          </button>
+        )}
+      </div>
+
+      {/* MOBILE NAVIGATION CONTROLS — Bottom-Left Ergonomic Slide-Capable Cross D-Pad */}
+      {showMobileControls && (
+        <div
+          ref={dpadRef}
+          onPointerDown={handleDpadPointerDown}
+          onPointerMove={handleDpadPointerMove}
+          onPointerUp={handleDpadPointerEnd}
+          onPointerCancel={handleDpadPointerEnd}
+          onContextMenu={(e) => e.preventDefault()}
+          aria-label="Phím điều hướng di chuyển nhân vật"
+          className="absolute bottom-7 sm:bottom-8 left-3 z-20 w-[138px] h-[138px] sm:w-[146px] sm:h-[146px] rounded-full bg-slate-950/65 backdrop-blur-md border border-slate-700/80 shadow-2xl grid grid-cols-3 grid-rows-3 p-1.5 gap-1 touch-none select-none"
+        >
+          {/* Row 1: Up */}
+          <div />
+          <div
+            className={`flex items-center justify-center rounded-xl border transition-all ${
+              padUiState.up
+                ? 'bg-cyan-500 border-cyan-200 text-slate-950 scale-95 shadow-lg shadow-cyan-500/40'
+                : 'bg-slate-800/85 border-slate-600/80 text-slate-100'
+            }`}
+          >
+            <ArrowUp className="w-5 h-5" />
+          </div>
+          <div />
+
+          {/* Row 2: Left, Sprint Center, Right */}
+          <div
+            className={`flex items-center justify-center rounded-xl border transition-all ${
+              padUiState.left
+                ? 'bg-cyan-500 border-cyan-200 text-slate-950 scale-95 shadow-lg shadow-cyan-500/40'
+                : 'bg-slate-800/85 border-slate-600/80 text-slate-100'
+            }`}
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </div>
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              toggleMobileSprint();
+            }}
+            className={`flex items-center justify-center rounded-full border cursor-pointer transition-all ${
+              mobileSprint
+                ? 'bg-amber-500 border-amber-200 text-slate-950 shadow-lg shadow-amber-500/40'
+                : 'bg-slate-900/95 border-slate-600 text-slate-300 hover:text-amber-300'
+            }`}
+            title={mobileSprint ? 'Đang bật chạy nhanh' : 'Bật/tắt chạy nhanh'}
+          >
+            <Zap className="w-4 h-4" />
+          </button>
+          <div
+            className={`flex items-center justify-center rounded-xl border transition-all ${
+              padUiState.right
+                ? 'bg-cyan-500 border-cyan-200 text-slate-950 scale-95 shadow-lg shadow-cyan-500/40'
+                : 'bg-slate-800/85 border-slate-600/80 text-slate-100'
+            }`}
+          >
+            <ArrowRight className="w-5 h-5" />
+          </div>
+
+          {/* Row 3: Down */}
+          <div />
+          <div
+            className={`flex items-center justify-center rounded-xl border transition-all ${
+              padUiState.down
+                ? 'bg-cyan-500 border-cyan-200 text-slate-950 scale-95 shadow-lg shadow-cyan-500/40'
+                : 'bg-slate-800/85 border-slate-600/80 text-slate-100'
+            }`}
+          >
+            <ArrowDown className="w-5 h-5" />
+          </div>
+          <div />
+        </div>
+      )}
+
+      {/* MOBILE CAMERA ORBIT & ACTION KEYS — Bottom-Right Thumb Zone */}
+      {showMobileControls && (
+        <div
+          onContextMenu={(e) => e.preventDefault()}
+          className="absolute bottom-7 sm:bottom-8 right-3 z-20 flex flex-col items-end gap-2 select-none"
+        >
+          {nearbyHotspot && (
+            <button
+              onClick={() => onSelectHotspot(nearbyHotspot)}
+              className="flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 bg-red-600 hover:bg-red-500 active:scale-95 border-2 border-amber-300 text-white rounded-xl text-xs font-bold shadow-2xl cursor-pointer transition-all touch-manipulation whitespace-nowrap"
+            >
+              <Search className="w-4 h-4 text-amber-200 shrink-0" />
+              <span>Khảo Sát: {nearbyHotspot.title}</span>
+            </button>
+          )}
+
+          <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-slate-950/65 backdrop-blur-md border border-slate-700/80 shadow-2xl">
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  // Ignore
+                }
+                setCamRotDir('left', true);
+              }}
+              onPointerUp={() => setCamRotDir('left', false)}
+              onPointerCancel={() => setCamRotDir('left', false)}
+              onPointerLeave={() => setCamRotDir('left', false)}
+              className={`min-w-[46px] min-h-[46px] flex items-center justify-center rounded-xl border cursor-pointer touch-none transition-all ${
+                camRotUi.left
+                  ? 'bg-cyan-500 border-cyan-200 text-slate-950 scale-95'
+                  : 'bg-slate-800/90 border-slate-600/80 text-slate-100'
+              }`}
+              title="Xoay góc nhìn sang trái"
+              aria-label="Xoay góc nhìn sang trái"
+            >
+              <RotateCcw className="w-5 h-5" />
+            </button>
+
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  // Ignore
+                }
+                setCamRotDir('right', true);
+              }}
+              onPointerUp={() => setCamRotDir('right', false)}
+              onPointerCancel={() => setCamRotDir('right', false)}
+              onPointerLeave={() => setCamRotDir('right', false)}
+              className={`min-w-[46px] min-h-[46px] flex items-center justify-center rounded-xl border cursor-pointer touch-none transition-all ${
+                camRotUi.right
+                  ? 'bg-cyan-500 border-cyan-200 text-slate-950 scale-95'
+                  : 'bg-slate-800/90 border-slate-600/80 text-slate-100'
+              }`}
+              title="Xoay góc nhìn sang phải"
+              aria-label="Xoay góc nhìn sang phải"
+            >
+              <RotateCw className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Desktop Collapsible Bottom 3D Control Dock (hidden on < lg where mobile HUD takes over cleanly) */}
+      <div className="hidden lg:flex absolute bottom-6 left-1/2 -translate-x-1/2 z-20 flex-col items-center max-w-[97%]">
+        {/* Proximity Action Prompt above Dock when Mobile Pad is hidden */}
+        {nearbyHotspot && !showMobileControls && (
           <button
             onClick={() => onSelectHotspot(nearbyHotspot)}
             className="mb-1.5 flex items-center gap-2 px-3.5 py-1.5 bg-red-600 hover:bg-red-500 border-2 border-amber-300 text-white rounded-xl text-xs font-bold shadow-2xl cursor-pointer transition-colors"
@@ -1213,52 +1615,6 @@ export const CrimeScene3DCanvas: React.FC<CrimeScene3DCanvasProps> = ({
 
         {!isDockCollapsed && (
           <div className="flex flex-wrap items-center justify-center gap-1.5 p-1.5 bg-slate-950/90 border border-slate-700 rounded-xl shadow-2xl">
-            {/* Compact On-Screen D-Pad for Touch & Mouse Walking */}
-            <div className="flex items-center gap-1 bg-slate-900 border border-slate-800 rounded-lg p-0.5">
-              <button
-                onPointerDown={() => setPadDir('left', true)}
-                onPointerUp={() => setPadDir('left', false)}
-                onPointerLeave={() => setPadDir('left', false)}
-                onPointerCancel={() => setPadDir('left', false)}
-                className="p-1.5 rounded bg-slate-800 hover:bg-cyan-700 active:bg-cyan-600 text-slate-200 cursor-pointer touch-none"
-                title="Đi sang trái (A)"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-              </button>
-              <button
-                onPointerDown={() => setPadDir('up', true)}
-                onPointerUp={() => setPadDir('up', false)}
-                onPointerLeave={() => setPadDir('up', false)}
-                onPointerCancel={() => setPadDir('up', false)}
-                className="p-1.5 rounded bg-slate-800 hover:bg-cyan-700 active:bg-cyan-600 text-slate-200 cursor-pointer touch-none"
-                title="Đi tới (W)"
-              >
-                <ArrowUp className="w-3.5 h-3.5" />
-              </button>
-              <button
-                onPointerDown={() => setPadDir('down', true)}
-                onPointerUp={() => setPadDir('down', false)}
-                onPointerLeave={() => setPadDir('down', false)}
-                onPointerCancel={() => setPadDir('down', false)}
-                className="p-1.5 rounded bg-slate-800 hover:bg-cyan-700 active:bg-cyan-600 text-slate-200 cursor-pointer touch-none"
-                title="Đi lùi (S)"
-              >
-                <ArrowDown className="w-3.5 h-3.5" />
-              </button>
-              <button
-                onPointerDown={() => setPadDir('right', true)}
-                onPointerUp={() => setPadDir('right', false)}
-                onPointerLeave={() => setPadDir('right', false)}
-                onPointerCancel={() => setPadDir('right', false)}
-                className="p-1.5 rounded bg-slate-800 hover:bg-cyan-700 active:bg-cyan-600 text-slate-200 cursor-pointer touch-none"
-                title="Đi sang phải (D)"
-              >
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            <div className="w-px h-5 bg-slate-700 hidden sm:block" />
-
             {[0, 1, 2].map((idx) => {
               const active = !isOverview && activeSceneIndex === idx;
               return (
@@ -1269,7 +1625,7 @@ export const CrimeScene3DCanvas: React.FC<CrimeScene3DCanvasProps> = ({
                     onChangeSceneIndex(idx);
                     engineRef.current?.goToPreset(idx, true);
                   }}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                  className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer whitespace-nowrap ${
                     active
                       ? 'bg-red-600 border-red-400 text-white'
                       : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white hover:border-slate-500'
@@ -1285,7 +1641,7 @@ export const CrimeScene3DCanvas: React.FC<CrimeScene3DCanvasProps> = ({
                 setIsOverview(true);
                 engineRef.current?.goToPreset(-1, false);
               }}
-              className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+              className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer whitespace-nowrap ${
                 isOverview
                   ? 'bg-amber-600 border-amber-400 text-white'
                   : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white hover:border-slate-500'
@@ -1299,11 +1655,11 @@ export const CrimeScene3DCanvas: React.FC<CrimeScene3DCanvasProps> = ({
                 setIsOverview(false);
                 engineRef.current?.goToPreset(activeSceneIndex, false);
               }}
-              className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-900 border border-slate-700 text-slate-300 hover:text-white hover:border-slate-500 cursor-pointer"
+              className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-900 border border-slate-700 text-slate-300 hover:text-white hover:border-slate-500 cursor-pointer whitespace-nowrap"
               title="Đưa góc quay về nhân vật"
             >
               <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
-              <span className="hidden md:inline">Theo Nhân Vật</span>
+              <span>Theo Nhân Vật</span>
             </button>
 
             <button
@@ -1311,7 +1667,7 @@ export const CrimeScene3DCanvas: React.FC<CrimeScene3DCanvasProps> = ({
                 setIsOverview(false);
                 setIsFirstPerson((v) => !v);
               }}
-              className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+              className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer whitespace-nowrap ${
                 isFirstPerson
                   ? 'bg-cyan-600 border-cyan-400 text-white'
                   : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'
@@ -1324,7 +1680,7 @@ export const CrimeScene3DCanvas: React.FC<CrimeScene3DCanvasProps> = ({
 
             <button
               onClick={() => setShowPins((v) => !v)}
-              className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+              className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer whitespace-nowrap ${
                 showPins
                   ? 'bg-emerald-950/90 border-emerald-500/60 text-emerald-300'
                   : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
@@ -1332,12 +1688,25 @@ export const CrimeScene3DCanvas: React.FC<CrimeScene3DCanvasProps> = ({
               title="Hiện hoặc ẩn nhãn vật chứng 3D"
             >
               {showPins ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-              <span className="hidden md:inline">{showPins ? 'Ẩn Nhãn' : 'Hiện Nhãn'}</span>
+              <span>{showPins ? 'Ẩn Nhãn' : 'Hiện Nhãn'}</span>
+            </button>
+
+            <button
+              onClick={() => setShowMobileControls((v) => !v)}
+              className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer whitespace-nowrap ${
+                showMobileControls
+                  ? 'bg-cyan-950/90 border-cyan-500/60 text-cyan-200'
+                  : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
+              }`}
+              title="Bật/tắt phím điều hướng cảm ứng Mobile trên màn hình"
+            >
+              <Gamepad2 className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Phím Mobile</span>
             </button>
 
             <button
               onClick={() => setIsShaderModalOpen(true)}
-              className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+              className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors whitespace-nowrap ${
                 shaderSettings.preset !== 'UNITY_URP'
                   ? 'bg-cyan-950/90 border-cyan-400 text-cyan-200'
                   : 'bg-slate-900 border-slate-700 text-cyan-300 hover:text-white hover:border-cyan-500/60'

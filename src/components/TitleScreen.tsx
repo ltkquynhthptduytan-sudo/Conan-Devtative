@@ -1,10 +1,12 @@
 import React from 'react';
 import { CaseData, DifficultyLevel } from '../types';
 import { DetectiveCharacter, DETECTIVE_CHARACTERS } from '../data/charactersData';
-import { Play, Shield, Compass, BookOpen, Volume2, Sparkles, Music, Flame, Zap, UserCheck } from 'lucide-react';
+import { Play, Shield, Compass, BookOpen, Volume2, Sparkles, Music, Flame, Zap, UserCheck, Flag } from 'lucide-react';
 import { conanAudio } from '../audio/conanSoundEngine';
 import { conanVoice } from '../audio/voiceEngine';
 import { GAME_IMAGES } from '../assets/images';
+import { GlobalDetectiveLeaderboard } from './GlobalDetectiveLeaderboard';
+import { LeaderboardEntry } from '../data/leaderboardServer';
 
 interface TitleScreenProps {
   cases: CaseData[];
@@ -20,6 +22,9 @@ interface TitleScreenProps {
   customEvidenceCounts: Record<string, number>;
   onUpdateCustomCount: (caseId: string, count: number) => void;
   onOpenCustomizerModal: () => void;
+  leaderboardEntries?: LeaderboardEntry[];
+  onRefreshLeaderboard?: () => void;
+  onOpenRacing?: () => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
@@ -36,6 +41,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   customEvidenceCounts,
   onUpdateCustomCount,
   onOpenCustomizerModal,
+  leaderboardEntries = [],
+  onRefreshLeaderboard,
+  onOpenRacing,
 }) => {
   const heroImage = GAME_IMAGES.hero || '/assets/images/conan_deduction_hero_1792666677871.jpg';
   const selectedCaseCustomCount = customEvidenceCounts[selectedCase.id] ?? selectedCase.evidence.length;
@@ -350,6 +358,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <span>Phát Nhạc Movie 29</span>
           </button>
 
+          {onOpenRacing && (
+            <button
+              onClick={onOpenRacing}
+              className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-3.5 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 font-black text-xs sm:text-sm rounded-xl shadow-2xl shadow-amber-950/50 transition-all uppercase tracking-wider active:scale-95 cursor-pointer"
+            >
+              <Flag className="w-4 h-4" />
+              <span>Trường Đua Drift & Độ Siêu Xe</span>
+            </button>
+          )}
+
           <button
             onClick={handleStart}
             className="w-full sm:w-auto flex items-center justify-center gap-2.5 px-6 sm:px-8 py-3.5 bg-red-600 hover:bg-red-500 text-white font-black text-xs sm:text-sm rounded-xl shadow-2xl shadow-red-900/60 transition-all uppercase tracking-wider active:scale-95 cursor-pointer"
@@ -358,6 +376,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <span>Bắt Đầu Phá Án ({difficulty === 'EASY' ? 'Dễ' : 'Khó'})</span>
           </button>
         </div>
+
+        {/* Global Detective Leaderboard (Top 10 persisted in simulated localStorage server) */}
+        <GlobalDetectiveLeaderboard
+          entries={leaderboardEntries}
+          onRefresh={() => onRefreshLeaderboard?.()}
+        />
       </div>
 
       {/* Footer Quote */}

@@ -5,6 +5,8 @@ export type GameScreen =
   | 'SUSPECTS'
   | 'INTERROGATION'
   | 'MAP'
+  | 'CITY_LOCATION'
+  | 'RACING'
   | 'PUZZLE'
   | 'DEDUCTION_CLIMAX'
   | 'CASE_SOLVED';

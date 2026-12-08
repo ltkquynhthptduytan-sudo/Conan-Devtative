@@ -1,6 +1,19 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Hotspot, EvidenceItem, CaseData } from '../types';
-import { Search, Sparkles, CheckCircle2, Key, Timer, MapPin, Clock, Layers, Box, Image as ImageIcon } from 'lucide-react';
+import {
+  Search,
+  Sparkles,
+  CheckCircle2,
+  Key,
+  Timer,
+  MapPin,
+  Clock,
+  Layers,
+  Box,
+  Image as ImageIcon,
+  Maximize2,
+  Minimize2,
+} from 'lucide-react';
 import { conanAudio } from '../audio/conanSoundEngine';
 import { CrimeScene3DCanvas } from './CrimeScene3DCanvas';
 
@@ -25,10 +38,105 @@ export const CrimeSceneView: React.FC<CrimeSceneViewProps> = ({
   onOpenPuzzle,
   isPixelBWMode = false,
 }) => {
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const [selectedHotspot, setSelectedHotspot] = useState<Hotspot | null>(null);
   const [isInspecting, setIsInspecting] = useState<boolean>(false);
   const [activeSceneIndex, setActiveSceneIndex] = useState<number>(0);
   const [viewMode, setViewMode] = useState<'3D' | '2D'>('3D');
+  const [isNativeFullscreen, setIsNativeFullscreen] = useState<boolean>(false);
+  const [isCssFullscreen, setIsCssFullscreen] = useState<boolean>(false);
+
+  const isFullscreen = isNativeFullscreen || isCssFullscreen;
+
+  useEffect(() => {
+    const syncNativeFs = () => {
+      const fsEl =
+        document.fullscreenElement ||
+        (document as unknown as { webkitFullscreenElement?: Element | null }).webkitFullscreenElement ||
+        null;
+      const active = Boolean(fsEl);
+      setIsNativeFullscreen(active);
+      if (active) {
+        setIsCssFullscreen(false);
+      }
+    };
+
+    document.addEventListener('fullscreenchange', syncNativeFs);
+    document.addEventListener('webkitfullscreenchange', syncNativeFs);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncNativeFs);
+      document.removeEventListener('webkitfullscreenchange', syncNativeFs);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isCssFullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsCssFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isCssFullscreen]);
+
+  const exitFullscreenIfActive = () => {
+    setIsCssFullscreen(false);
+    const fsEl =
+      document.fullscreenElement ||
+      (document as unknown as { webkitFullscreenElement?: Element | null }).webkitFullscreenElement;
+    if (fsEl) {
+      if (document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      } else {
+        const docWithWebkit = document as unknown as { webkitExitFullscreen?: () => void };
+        docWithWebkit.webkitExitFullscreen?.();
+      }
+    }
+  };
+
+  const handleToggleFullscreen = () => {
+    conanAudio.playBowtieDial();
+    if (isFullscreen) {
+      exitFullscreenIfActive();
+      return;
+    }
+
+    const el = viewportRef.current as
+      | (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> | void })
+      | null;
+    if (!el) return;
+
+    const canNativeFs =
+      document.fullscreenEnabled !== false &&
+      (typeof el.requestFullscreen === 'function' || typeof el.webkitRequestFullscreen === 'function');
+
+    if (canNativeFs) {
+      try {
+        const req = el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen?.();
+        if (req && typeof (req as Promise<void>).catch === 'function') {
+          (req as Promise<void>).catch(() => {
+            setIsCssFullscreen(true);
+          });
+        }
+        // Fallback if sandboxed iframe suppresses fullscreenchange without throwing
+        window.setTimeout(() => {
+          const fsNow =
+            document.fullscreenElement ||
+            (document as unknown as { webkitFullscreenElement?: Element | null }).webkitFullscreenElement;
+          if (!fsNow) {
+            setIsCssFullscreen(true);
+          }
+        }, 160);
+        return;
+      } catch {
+        setIsCssFullscreen(true);
+        return;
+      }
+    }
+
+    setIsCssFullscreen(true);
+  };
 
   const defaultImage = currentCase.crimeSceneImage;
 
@@ -59,6 +167,7 @@ export const CrimeSceneView: React.FC<CrimeSceneViewProps> = ({
 
     if (isPuzzleTriggerHotspot(selectedHotspot.id)) {
       setIsInspecting(false);
+      exitFullscreenIfActive();
       onOpenPuzzle();
       return;
     }
@@ -129,9 +238,30 @@ export const CrimeSceneView: React.FC<CrimeSceneViewProps> = ({
             </button>
           </div>
 
+          {/* Fullscreen Toggle Button */}
+          <button
+            onClick={handleToggleFullscreen}
+            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold border transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0 ${
+              isFullscreen
+                ? 'bg-cyan-600 border-cyan-400 text-white shadow-md'
+                : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200 hover:text-white'
+            }`}
+            title={isFullscreen ? 'Thu nhỏ màn hình (Esc / F)' : 'Mở rộng toàn màn hình (F)'}
+          >
+            {isFullscreen ? (
+              <Minimize2 className="w-4 h-4 text-white shrink-0" />
+            ) : (
+              <Maximize2 className="w-4 h-4 text-cyan-400 shrink-0" />
+            )}
+            <span>{isFullscreen ? 'Thu Nhỏ' : 'Toàn Màn Hình'}</span>
+          </button>
+
           {/* Quick Puzzle button */}
           <button
-            onClick={onOpenPuzzle}
+            onClick={() => {
+              exitFullscreenIfActive();
+              onOpenPuzzle();
+            }}
             className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 rounded-lg text-xs font-bold transition-all shadow-sm active:scale-95 cursor-pointer"
             title="Mở giải đố khẩn cấp thời gian thực"
           >
@@ -183,8 +313,17 @@ export const CrimeSceneView: React.FC<CrimeSceneViewProps> = ({
         </div>
       </div>
 
-      {/* Main Crime Scene Interactive Viewport (Expanded height for full-room visibility) */}
-      <div className="relative w-full h-[calc(100vh-195px)] min-h-[540px] sm:min-h-[620px] lg:min-h-[680px] rounded-2xl overflow-hidden border border-slate-800 shadow-2xl bg-slate-950 select-none">
+      {/* Main Crime Scene Interactive Viewport (Supports Native + CSS Expanded Fullscreen) */}
+      <div
+        ref={viewportRef}
+        className={
+          isCssFullscreen && !isNativeFullscreen
+            ? 'fixed inset-0 z-[45] w-screen h-[100dvh] bg-slate-950 overflow-hidden select-none'
+            : isNativeFullscreen
+              ? 'relative w-full h-full bg-slate-950 overflow-hidden select-none'
+              : 'relative w-full h-[calc(100vh-195px)] min-h-[540px] sm:min-h-[620px] lg:min-h-[680px] rounded-2xl overflow-hidden border border-slate-800 shadow-2xl bg-slate-950 select-none'
+        }
+      >
         {viewMode === '3D' ? (
           <CrimeScene3DCanvas
             caseId={currentCase.id}
@@ -193,6 +332,8 @@ export const CrimeSceneView: React.FC<CrimeSceneViewProps> = ({
             evidenceList={evidenceList}
             activeSceneIndex={activeSceneIndex}
             activeGlassesMode={activeGlassesMode}
+            isFullscreen={isFullscreen}
+            onToggleFullscreen={handleToggleFullscreen}
             onSelectHotspot={handleHotspotClick}
             onChangeSceneIndex={(idx) => setActiveSceneIndex(idx)}
           />
@@ -217,6 +358,24 @@ export const CrimeSceneView: React.FC<CrimeSceneViewProps> = ({
                 activeGlassesMode ? 'brightness-75 contrast-125 saturate-150 filter hue-rotate-15' : ''
               }`}
             />
+
+            {/* Top-Right Fullscreen Button for 2D Scene Mode */}
+            <button
+              onClick={handleToggleFullscreen}
+              className={`absolute top-3 right-3 z-30 flex items-center gap-1.5 min-h-[42px] px-3 py-2 rounded-xl border text-xs font-bold shadow-xl cursor-pointer transition-colors touch-manipulation whitespace-nowrap shrink-0 ${
+                isFullscreen
+                  ? 'bg-cyan-600 border-cyan-300 text-white'
+                  : 'bg-slate-950/90 border-slate-700 text-slate-100 hover:border-cyan-400'
+              }`}
+              title={isFullscreen ? 'Thu nhỏ màn hình' : 'Toàn màn hình'}
+            >
+              {isFullscreen ? (
+                <Minimize2 className="w-4 h-4 text-white shrink-0" />
+              ) : (
+                <Maximize2 className="w-4 h-4 text-cyan-400 shrink-0" />
+              )}
+              <span>{isFullscreen ? 'Thu Nhỏ' : 'Toàn Màn Hình'}</span>
+            </button>
 
             {activeGlassesMode && (
               <div className="absolute inset-0 bg-blue-950/30 mix-blend-screen pointer-events-none flex flex-col justify-between p-3 sm:p-4">
@@ -274,68 +433,68 @@ export const CrimeSceneView: React.FC<CrimeSceneViewProps> = ({
           <span className="hidden sm:inline">SỞ CẢNH SÁT METROPOLITAN TOKYO - KHU VỰC PHONG TỎA</span>
           <span>KEEP OUT</span>
         </div>
-      </div>
 
-      {/* Inspection Modal */}
-      {isInspecting && selectedHotspot && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-fade-in">
-          <div className="w-full max-w-lg bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl p-6 text-slate-100">
-            <div className="flex items-start justify-between pb-4 border-b border-slate-800">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 bg-red-600/20 rounded-xl border border-red-500/30">
-                  <Search className="w-6 h-6 text-red-400" />
+        {/* Inspection Modal rendered inside viewport so it works cleanly in native Fullscreen too */}
+        {isInspecting && selectedHotspot && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-fade-in">
+            <div className="w-full max-w-lg bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl p-6 text-slate-100">
+              <div className="flex items-start justify-between pb-4 border-b border-slate-800">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 bg-red-600/20 rounded-xl border border-red-500/30">
+                    <Search className="w-6 h-6 text-red-400" />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-bold text-white">{selectedHotspot.title}</h3>
+                    <p className="text-xs text-slate-400 font-mono">Khảo sát chi tiết hiện trường</p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="text-lg font-bold text-white">{selectedHotspot.title}</h3>
-                  <p className="text-xs text-slate-400 font-mono">Khảo sát chi tiết hiện trường</p>
+                <button
+                  onClick={() => setIsInspecting(false)}
+                  className="text-slate-400 hover:text-white p-1 rounded-lg text-lg cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="my-5 p-4 bg-slate-950/70 border border-slate-800 rounded-xl space-y-3">
+                <p className="text-sm text-slate-200 leading-relaxed">
+                  {selectedHotspot.description}
+                </p>
+
+                <div className="flex items-center gap-2 text-xs text-amber-400 bg-amber-950/30 p-2.5 rounded-lg border border-amber-500/30">
+                  <Sparkles className="w-4 h-4 shrink-0 text-amber-400" />
+                  <span>{selectedHotspot.promptToInspect}</span>
                 </div>
               </div>
-              <button
-                onClick={() => setIsInspecting(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg text-lg"
-              >
-                ✕
-              </button>
-            </div>
 
-            <div className="my-5 p-4 bg-slate-950/70 border border-slate-800 rounded-xl space-y-3">
-              <p className="text-sm text-slate-200 leading-relaxed">
-                {selectedHotspot.description}
-              </p>
-              
-              <div className="flex items-center gap-2 text-xs text-amber-400 bg-amber-950/30 p-2.5 rounded-lg border border-amber-500/30">
-                <Sparkles className="w-4 h-4 shrink-0 text-amber-400" />
-                <span>{selectedHotspot.promptToInspect}</span>
+              <div className="flex gap-3">
+                <button
+                  onClick={handleConfirmCollect}
+                  className="flex-1 flex items-center justify-center gap-2 py-3 bg-red-600 hover:bg-red-500 text-white font-bold text-sm rounded-xl transition-all shadow-lg shadow-red-950/40 cursor-pointer"
+                >
+                  {isPuzzleTriggerHotspot(selectedHotspot.id) ? (
+                    <>
+                      <Key className="w-4 h-4" />
+                      <span>Bắt Đầu Giải Mã Thời Gian Thực!</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Lưu Vào Sổ Tang Chứng</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  onClick={() => setIsInspecting(false)}
+                  className="px-5 py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium text-sm rounded-xl transition-all cursor-pointer"
+                >
+                  Đóng
+                </button>
               </div>
-            </div>
-
-            <div className="flex gap-3">
-              <button
-                onClick={handleConfirmCollect}
-                className="flex-1 flex items-center justify-center gap-2 py-3 bg-red-600 hover:bg-red-500 text-white font-bold text-sm rounded-xl transition-all shadow-lg shadow-red-950/40 cursor-pointer"
-              >
-                {isPuzzleTriggerHotspot(selectedHotspot.id) ? (
-                  <>
-                    <Key className="w-4 h-4" />
-                    <span>Bắt Đầu Giải Mã Thời Gian Thực!</span>
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>Lưu Vào Sổ Tang Chứng</span>
-                  </>
-                )}
-              </button>
-              <button
-                onClick={() => setIsInspecting(false)}
-                className="px-5 py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium text-sm rounded-xl transition-all cursor-pointer"
-              >
-                Đóng
-              </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 };
