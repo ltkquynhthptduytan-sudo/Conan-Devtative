@@ -7,6 +7,11 @@ import {
   RIM_OPTIONS,
   RimDesign,
 } from '../data/carsData';
+import {
+  createBrakeDiscTexture,
+  createCarbonWeaveTexture,
+  createMetallicFlakeBumpTexture,
+} from './blenderBridge';
 
 export interface BuiltCar3D {
   root: THREE.Group;
@@ -187,7 +192,8 @@ function createWheelAssembly(
   rimColorHex: string,
   rimDesign: RimDesign,
   isLeftSide: boolean,
-  camberAngleRad: number
+  camberAngleRad: number,
+  brakeDiscTex: THREE.Texture
 ): { steerGroup: THREE.Group; spinGroup: THREE.Group } {
   const steerGroup = new THREE.Group();
   const camberGroup = new THREE.Group();
@@ -215,9 +221,10 @@ function createWheelAssembly(
     metalness: 0.94,
   });
   const discMat = new THREE.MeshStandardMaterial({
-    color: 0x94a3b8,
-    roughness: 0.35,
-    metalness: 0.88,
+    map: brakeDiscTex,
+    color: 0xcbd5e1,
+    roughness: 0.28,
+    metalness: 0.9,
   });
   const caliperMat = new THREE.MeshStandardMaterial({
     color: 0xdc2626,
@@ -346,18 +353,29 @@ export function createProceduralCar3D(
           : 0;
   const camberRad = tuning.stance === 'STANCE_DRIFT' ? 0.105 : 0.015;
 
+  const carbonWeave = createCarbonWeaveTexture();
+  const brakeDiscTex = createBrakeDiscTexture();
+  const flakeBumpTex = createMetallicFlakeBumpTexture();
+
   const paintMat = new THREE.MeshPhysicalMaterial({
     color: tuning.paintColor,
-    roughness: 0.16,
-    metalness: 0.36,
+    roughness: 0.15,
+    metalness: 0.38,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.08,
+    clearcoatRoughness: 0.06,
+    bumpMap: flakeBumpTex,
+    bumpScale: 0.0022,
   });
 
-  const carbonMat = new THREE.MeshStandardMaterial({
-    color: 0x111827,
-    roughness: 0.38,
-    metalness: 0.35,
+  const carbonMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    map: carbonWeave.map,
+    bumpMap: carbonWeave.bumpMap,
+    bumpScale: 0.008,
+    roughness: 0.28,
+    metalness: 0.38,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.12,
   });
 
   const darkTrimMat = new THREE.MeshStandardMaterial({
@@ -450,6 +468,7 @@ export function createProceduralCar3D(
     );
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.015;
+    shadow.userData.noExport = true;
     root.add(shadow);
   }
 
@@ -961,6 +980,7 @@ export function createProceduralCar3D(
       flame.rotation.x = -Math.PI / 2;
       flame.position.set(ex, 0.22 + stanceDrop, -L * 0.59 - 0.26);
       flame.visible = false;
+      flame.userData.noExport = true;
       bodyGroup.add(flame);
       nitroFlames.push(flame);
     }
@@ -1041,10 +1061,12 @@ export function createProceduralCar3D(
     const glowBar = new THREE.Mesh(new THREE.PlaneGeometry(bodyWidth * 1.18, L * 0.9), glowMat);
     glowBar.rotation.x = -Math.PI / 2;
     glowBar.position.y = 0.022;
+    glowBar.userData.noExport = true;
     root.add(glowBar);
 
     underglowLight = new THREE.PointLight(glowColor, 2.4, 5.0, 1.7);
     underglowLight.position.set(0, 0.16, 0);
+    underglowLight.userData.noExport = true;
     root.add(underglowLight);
   }
 
@@ -1054,19 +1076,19 @@ export function createProceduralCar3D(
   const rimHex = RIM_OPTIONS.find((r) => r.id === tuning.rimStyle)?.hex || '#e2e8f0';
   const trackHalfW = W * 0.5 - wheelWidth * 0.3 + (isWidebody ? 0.045 : 0);
 
-  const fl = createWheelAssembly(wheelRadius, wheelWidth, rimHex, tuning.rimDesign, true, camberRad);
+  const fl = createWheelAssembly(wheelRadius, wheelWidth, rimHex, tuning.rimDesign, true, camberRad, brakeDiscTex);
   fl.steerGroup.position.set(trackHalfW, wheelRadius, frontAxleZ);
   root.add(fl.steerGroup);
 
-  const fr = createWheelAssembly(wheelRadius, wheelWidth, rimHex, tuning.rimDesign, false, camberRad);
+  const fr = createWheelAssembly(wheelRadius, wheelWidth, rimHex, tuning.rimDesign, false, camberRad, brakeDiscTex);
   fr.steerGroup.position.set(-trackHalfW, wheelRadius, frontAxleZ);
   root.add(fr.steerGroup);
 
-  const rl = createWheelAssembly(wheelRadius, wheelWidth, rimHex, tuning.rimDesign, true, camberRad);
+  const rl = createWheelAssembly(wheelRadius, wheelWidth, rimHex, tuning.rimDesign, true, camberRad, brakeDiscTex);
   rl.steerGroup.position.set(trackHalfW, wheelRadius, rearAxleZ);
   root.add(rl.steerGroup);
 
-  const rr = createWheelAssembly(wheelRadius, wheelWidth, rimHex, tuning.rimDesign, false, camberRad);
+  const rr = createWheelAssembly(wheelRadius, wheelWidth, rimHex, tuning.rimDesign, false, camberRad, brakeDiscTex);
   rr.steerGroup.position.set(-trackHalfW, wheelRadius, rearAxleZ);
   root.add(rr.steerGroup);
 
@@ -1114,6 +1136,9 @@ export function createProceduralCar3D(
   };
 
   const dispose = () => {
+    carbonWeave.dispose();
+    brakeDiscTex.dispose();
+    flakeBumpTex.dispose();
     root.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (mesh.geometry) mesh.geometry.dispose();

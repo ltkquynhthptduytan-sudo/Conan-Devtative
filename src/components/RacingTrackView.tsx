@@ -4,9 +4,11 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   ArrowLeft,
+  Box,
   Camera,
   Check,
   Coins,
+  Download,
   Flag,
   Flame,
   Gauge,
@@ -14,10 +16,15 @@ import {
   Maximize2,
   Minimize2,
   Palette,
+  Pause,
   Play,
   RotateCcw,
+  RotateCw,
   Sparkles,
+  Sun,
+  Trash2,
   Trophy,
+  Upload,
   Wind,
   Wrench,
   Zap,
@@ -55,6 +62,14 @@ import {
   UNDERGLOW_OPTIONS,
 } from '../data/carsData';
 import { BuiltCar3D, createProceduralCar3D } from '../three/carBuilder3D';
+import {
+  applyViewportShading,
+  BlenderCarBundle,
+  exportCarToBlenderGLB,
+  loadBlenderCarGLB,
+  StudioLightingPreset,
+  ViewportShadingMode,
+} from '../three/blenderBridge';
 import { createProceduralTextureSet } from '../three/proceduralTextures';
 import { conanAudio } from '../audio/conanSoundEngine';
 
@@ -339,6 +354,11 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [raceRunId, setRaceRunId] = useState(0);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [blenderCar, setBlenderCar] = useState<BlenderCarBundle | null>(null);
+  const [viewportShading, setViewportShading] = useState<ViewportShadingMode>('PBR');
+  const [studioLighting, setStudioLighting] = useState<StudioLightingPreset>('STUDIO');
+  const [autoRotate, setAutoRotate] = useState(true);
+  const [isExportingGlb, setIsExportingGlb] = useState(false);
   const [hud, setHud] = useState<RaceHudState>({
     speedKmh: 0,
     nitroPct: 100,
@@ -361,8 +381,15 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
 
   const rootWrapperRef = useRef<HTMLDivElement | null>(null);
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
+  const glbInputRef = useRef<HTMLInputElement | null>(null);
   const isFirstPersonRef = useRef(isFirstPerson);
   isFirstPersonRef.current = isFirstPerson;
+  const blenderCarRef = useRef(blenderCar);
+  blenderCarRef.current = blenderCar;
+  const viewportShadingRef = useRef(viewportShading);
+  viewportShadingRef.current = viewportShading;
+  const autoRotateRef = useRef(autoRotate);
+  autoRotateRef.current = autoRotate;
 
   const inputRef = useRef({
     throttle: false,
@@ -510,27 +537,23 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
     scene: THREE.Scene | null;
     car: BuiltCar3D | null;
     contactTex: THREE.Texture | null;
-  }>({ scene: null, car: null, contactTex: null });
-
-  // Live car rebuild when customizing in GARAGE
-  useEffect(() => {
-    if (mode !== 'GARAGE') return;
-    const slot = garageCarSlotRef.current;
-    if (!slot.scene) return;
-    if (slot.car) {
-      slot.scene.remove(slot.car.root);
-      slot.car.dispose();
-      slot.car = null;
-    }
-    const built = createProceduralCar3D(
-      selectedCar,
-      selectedTuning,
-      slot.contactTex || undefined
-    );
-    built.root.position.set(0, 0.08, 0);
-    slot.scene.add(built.root);
-    slot.car = built;
-  }, [mode, selectedCar, selectedTuning]);
+    controls: OrbitControls | null;
+    keyLight: THREE.DirectionalLight | null;
+    rimLight: THREE.DirectionalLight | null;
+    hemiLight: THREE.HemisphereLight | null;
+    ringMat: THREE.MeshBasicMaterial | null;
+    canopyMat: THREE.MeshBasicMaterial | null;
+  }>({
+    scene: null,
+    car: null,
+    contactTex: null,
+    controls: null,
+    keyLight: null,
+    rimLight: null,
+    hemiLight: null,
+    ringMat: null,
+    canopyMat: null,
+  });
 
   // Main Three.js Scene Effect
   useEffect(() => {
@@ -594,10 +617,11 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
       controls.maxDistance = 8.5;
       controls.minPolarAngle = 0.24;
       controls.maxPolarAngle = Math.PI * 0.48;
-      controls.autoRotate = true;
+      controls.autoRotate = autoRotateRef.current;
       controls.autoRotateSpeed = 0.85;
 
-      scene.add(new THREE.HemisphereLight(0xcbd5e1, 0x0f172a, 0.8));
+      const hemiLight = new THREE.HemisphereLight(0xcbd5e1, 0x0f172a, 0.85);
+      scene.add(hemiLight);
 
       const keyLight = new THREE.DirectionalLight(0xfffbeb, 2.35);
       keyLight.position.set(6, 9, 6);
@@ -608,7 +632,7 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
       }
       scene.add(keyLight);
 
-      const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.4);
+      const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.45);
       rimLight.position.set(-7, 4, -6);
       scene.add(rimLight);
 
@@ -656,15 +680,13 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
         scene,
         car: null,
         contactTex: procTextures.contactShadow,
+        controls,
+        keyLight,
+        rimLight,
+        hemiLight,
+        ringMat,
+        canopyMat,
       };
-      const builtCar = createProceduralCar3D(
-        selectedCar,
-        selectedTuning,
-        procTextures.contactShadow
-      );
-      builtCar.root.position.set(0, 0.08, 0);
-      scene.add(builtCar.root);
-      garageCarSlotRef.current.car = builtCar;
 
       const clock = new THREE.Clock();
       const animateGarage = () => {
@@ -933,13 +955,36 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
       let smokeCooldown = 0;
       disposables.push(skidGeo, skidMat);
 
-      // Build Player Car
-      const playerCar = createProceduralCar3D(
+      // Build Player Car (supports either procedural tuned car or custom Blender .GLB import)
+      let playerCar = createProceduralCar3D(
         selectedCar,
         selectedTuning,
         procTextures.contactShadow
       );
       scene.add(playerCar.root);
+
+      let raceSceneDisposed = false;
+      if (blenderCarRef.current) {
+        const bundle = blenderCarRef.current;
+        loadBlenderCarGLB(
+          bundle.buffer.slice(0),
+          bundle.rotateTurns,
+          procTextures.contactShadow
+        )
+          .then((customBuilt) => {
+            if (raceSceneDisposed) {
+              customBuilt.dispose();
+              return;
+            }
+            scene.remove(playerCar.root);
+            playerCar.dispose();
+            playerCar = customBuilt;
+            scene.add(playerCar.root);
+          })
+          .catch(() => {
+            // Keep procedural car fallback if GLB fails during race load
+          });
+      }
 
       // AI Rivals (Active in RACE mode; hidden/none in solo DRIFT mode)
       const rivalSpecs = isDriftMode
@@ -1465,6 +1510,7 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
 
       disposables.push({
         dispose: () => {
+          raceSceneDisposed = true;
           playerCar.dispose();
           rivalSpecs.forEach((r) => r.built.dispose());
         },
@@ -1493,6 +1539,12 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
         garageCarSlotRef.current.car = null;
       }
       garageCarSlotRef.current.scene = null;
+      garageCarSlotRef.current.controls = null;
+      garageCarSlotRef.current.keyLight = null;
+      garageCarSlotRef.current.rimLight = null;
+      garageCarSlotRef.current.hemiLight = null;
+      garageCarSlotRef.current.ringMat = null;
+      garageCarSlotRef.current.canopyMat = null;
       disposables.forEach((d) => d.dispose());
       procTextures.disposeAll();
       envTex.dispose();
@@ -1501,6 +1553,135 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, raceRunId]);
+
+  // Live Garage Car Builder (procedural OR custom imported Blender .GLB)
+  useEffect(() => {
+    if (mode !== 'GARAGE') return;
+    const slot = garageCarSlotRef.current;
+    if (!slot.scene) return;
+    let cancelled = false;
+
+    const mountCar = (built: BuiltCar3D) => {
+      if (cancelled || !slot.scene) {
+        built.dispose();
+        return;
+      }
+      if (slot.car) {
+        slot.scene.remove(slot.car.root);
+        slot.car.dispose();
+        slot.car = null;
+      }
+      built.root.position.set(0, 0.08, 0);
+      applyViewportShading(built.root, viewportShadingRef.current);
+      slot.scene.add(built.root);
+      slot.car = built;
+    };
+
+    if (blenderCar) {
+      loadBlenderCarGLB(
+        blenderCar.buffer.slice(0),
+        blenderCar.rotateTurns,
+        slot.contactTex || undefined
+      )
+        .then(mountCar)
+        .catch(() => {
+          showToast('Không thể đọc file .GLB/.GLTF này! Hãy xuất từ Blender (không nén Draco).');
+          setBlenderCar(null);
+        });
+    } else {
+      mountCar(
+        createProceduralCar3D(selectedCar, selectedTuning, slot.contactTex || undefined)
+      );
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, selectedCar, selectedTuning, blenderCar]);
+
+  // Blender Viewport Shading Mode (PBR / Wireframe / Clay)
+  useEffect(() => {
+    if (mode !== 'GARAGE') return;
+    const car = garageCarSlotRef.current.car;
+    if (car) applyViewportShading(car.root, viewportShading);
+  }, [mode, viewportShading]);
+
+  // Blender 3-Point Studio Lighting & Turntable Rotation
+  useEffect(() => {
+    if (mode !== 'GARAGE') return;
+    const slot = garageCarSlotRef.current;
+    if (slot.controls) {
+      slot.controls.autoRotate = autoRotate;
+    }
+    if (!slot.scene || !slot.keyLight || !slot.rimLight || !slot.hemiLight) return;
+
+    if (studioLighting === 'STUDIO') {
+      slot.scene.background = new THREE.Color(0x090d16);
+      if (slot.scene.fog instanceof THREE.FogExp2) slot.scene.fog.color.setHex(0x090d16);
+      slot.keyLight.color.setHex(0xfffbeb);
+      slot.keyLight.intensity = 2.35;
+      slot.rimLight.color.setHex(0x38bdf8);
+      slot.rimLight.intensity = 1.45;
+      slot.hemiLight.color.setHex(0xcbd5e1);
+      slot.ringMat?.color.setHex(0xef4444);
+      slot.canopyMat?.color.setHex(0xbae6fd);
+    } else if (studioLighting === 'TOKYO') {
+      slot.scene.background = new THREE.Color(0x1b0d1f);
+      if (slot.scene.fog instanceof THREE.FogExp2) slot.scene.fog.color.setHex(0x1b0d1f);
+      slot.keyLight.color.setHex(0xfb923c);
+      slot.keyLight.intensity = 2.6;
+      slot.rimLight.color.setHex(0xa855f7);
+      slot.rimLight.intensity = 1.85;
+      slot.hemiLight.color.setHex(0xfde68a);
+      slot.ringMat?.color.setHex(0xf97316);
+      slot.canopyMat?.color.setHex(0xfdba74);
+    } else {
+      slot.scene.background = new THREE.Color(0x03131b);
+      if (slot.scene.fog instanceof THREE.FogExp2) slot.scene.fog.color.setHex(0x03131b);
+      slot.keyLight.color.setHex(0x67e8f9);
+      slot.keyLight.intensity = 2.4;
+      slot.rimLight.color.setHex(0xf43f5e);
+      slot.rimLight.intensity = 2.0;
+      slot.hemiLight.color.setHex(0x38bdf8);
+      slot.ringMat?.color.setHex(0x22d3ee);
+      slot.canopyMat?.color.setHex(0x22d3ee);
+    }
+  }, [mode, studioLighting, autoRotate]);
+
+  const handleImportGlbFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const buffer = await file.arrayBuffer();
+      setBlenderCar({
+        name: file.name,
+        buffer,
+        rotateTurns: 0,
+      });
+      conanAudio.playEpiphany();
+      showToast(`Đã nạp mô hình Blender "${file.name}" vào Three.js!`);
+    } catch {
+      showToast('Không đọc được tệp mô hình Blender!');
+    }
+  };
+
+  const handleExportGlbForBlender = async () => {
+    const car = garageCarSlotRef.current.car;
+    if (!car || isExportingGlb) return;
+    setIsExportingGlb(true);
+    try {
+      await exportCarToBlenderGLB(car.root, blenderCar ? blenderCar.name.replace(/\.(glb|gltf)$/i, '') : selectedCar.name);
+      // Re-apply current viewport shading if user was in Wireframe/Clay before export
+      applyViewportShading(car.root, viewportShading);
+      conanAudio.playEpiphany();
+      showToast('Đã xuất tệp .GLB! Mở trực tiếp trong Blender (Import glTF 2.0).');
+    } catch {
+      showToast('Xuất .GLB thất bại, vui lòng thử lại.');
+    } finally {
+      setIsExportingGlb(false);
+    }
+  };
 
   // Garage Actions
   const handleSelectOrBuyCar = (car: CarSpec) => {
@@ -1885,18 +2066,126 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
         >
           <div ref={canvasHostRef} className="w-full h-full touch-none" />
 
-          {/* GARAGE Overlay Badge & Start Buttons */}
+          {/* GARAGE Overlay Badge, Blender & Three.js Studio Toolbar, and Start Buttons */}
           {mode === 'GARAGE' && (
             <>
-              <div className="absolute top-3 left-3 bg-slate-950/85 backdrop-blur-md border border-slate-800 rounded-xl px-3.5 py-2.5 max-w-xs pointer-events-none">
-                <div className="text-[10px] font-mono uppercase tracking-widest text-red-400 font-bold">
-                  {selectedCar.brand} · {selectedCar.category} · Xoay 360°
+              <input
+                ref={glbInputRef}
+                type="file"
+                accept=".glb,.gltf"
+                onChange={handleImportGlbFile}
+                className="hidden"
+              />
+
+              <div className="absolute top-3 left-3 flex flex-col gap-1.5 max-w-[230px] sm:max-w-xs">
+                <div className="bg-slate-950/85 backdrop-blur-md border border-slate-800 rounded-xl px-3.5 py-2.5 pointer-events-none">
+                  <div className="text-[10px] font-mono uppercase tracking-widest text-red-400 font-bold">
+                    {blenderCar
+                      ? 'BLENDER GLB · THREE.JS'
+                      : `${selectedCar.brand} · ${selectedCar.category} · 360°`}
+                  </div>
+                  <div className="text-sm sm:text-base font-black text-white mt-0.5 truncate">
+                    {blenderCar ? blenderCar.name : selectedCar.name}
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-0.5 line-clamp-2">
+                    {blenderCar
+                      ? 'Mô hình 3D Blender sẵn sàng chạy & drift trên đường đua!'
+                      : selectedCar.nickname}
+                  </div>
                 </div>
-                <div className="text-sm sm:text-base font-black text-white mt-0.5">
-                  {selectedCar.name}
+
+                {blenderCar && (
+                  <div className="flex items-center gap-1.5 pointer-events-auto">
+                    <button
+                      onClick={() =>
+                        setBlenderCar((prev) =>
+                          prev ? { ...prev, rotateTurns: (prev.rotateTurns + 1) % 4 } : null
+                        )
+                      }
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-950/90 hover:bg-slate-800 border border-cyan-500/50 text-cyan-300 text-[10px] font-bold cursor-pointer active:scale-95"
+                      title="Xoay hướng đầu xe +90° cho khớp trục đường đua"
+                    >
+                      <RotateCw className="w-3 h-3" />
+                      <span>Xoay 90°</span>
+                    </button>
+                    <button
+                      onClick={() => setBlenderCar(null)}
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-950/90 hover:bg-red-950 border border-red-500/50 text-red-300 text-[10px] font-bold cursor-pointer active:scale-95"
+                      title="Quay lại xe độ mặc định"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Gỡ GLB</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Blender & Three.js Studio Viewport Controls (Top-Right) */}
+              <div className="absolute top-3 right-3 flex flex-col items-end gap-1.5 pointer-events-auto">
+                <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-950/85 backdrop-blur-md border border-slate-800">
+                  {(
+                    [
+                      { id: 'PBR', label: 'PBR' },
+                      { id: 'WIREFRAME', label: 'Lưới' },
+                      { id: 'CLAY', label: 'Clay' },
+                    ] as const
+                  ).map((sh) => (
+                    <button
+                      key={sh.id}
+                      onClick={() => setViewportShading(sh.id)}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-mono font-bold cursor-pointer transition-all ${
+                        viewportShading === sh.id
+                          ? 'bg-cyan-500 text-slate-950'
+                          : 'text-slate-300 hover:bg-slate-800'
+                      }`}
+                      title="Chế độ Blender Viewport Shading"
+                    >
+                      {sh.label}
+                    </button>
+                  ))}
+
+                  <span className="w-px h-4 bg-slate-800 mx-0.5" />
+
+                  <button
+                    onClick={() =>
+                      setStudioLighting((prev) =>
+                        prev === 'STUDIO' ? 'TOKYO' : prev === 'TOKYO' ? 'CYBER' : 'STUDIO'
+                      )
+                    }
+                    className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-mono font-bold text-amber-300 hover:bg-slate-800 cursor-pointer"
+                    title="Đổi ánh sáng Blender Studio 3-điểm"
+                  >
+                    <Sun className="w-3 h-3" />
+                    <span>{studioLighting === 'STUDIO' ? 'Studio' : studioLighting === 'TOKYO' ? 'Tokyo' : 'Neon'}</span>
+                  </button>
+
+                  <button
+                    onClick={() => setAutoRotate((r) => !r)}
+                    className="p-1.5 rounded-lg text-slate-300 hover:bg-slate-800 cursor-pointer"
+                    title={autoRotate ? 'Dừng xoay bàn xoay' : 'Tiếp tục xoay 360°'}
+                  >
+                    {autoRotate ? <Pause className="w-3 h-3" /> : <RotateCw className="w-3 h-3" />}
+                  </button>
                 </div>
-                <div className="text-[11px] text-slate-400 mt-0.5 line-clamp-2">
-                  {selectedCar.nickname}
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => glbInputRef.current?.click()}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-950/90 hover:bg-slate-800 border border-orange-500/50 text-orange-300 text-[10px] font-bold cursor-pointer active:scale-95 shadow-lg"
+                    title="Nhập file .glb / .gltf xuất từ Blender vào Three.js"
+                  >
+                    <Upload className="w-3 h-3" />
+                    <span>Nhập .GLB Blender</span>
+                  </button>
+                  <button
+                    onClick={handleExportGlbForBlender}
+                    disabled={isExportingGlb}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-950/90 hover:bg-slate-800 border border-emerald-500/50 text-emerald-300 text-[10px] font-bold cursor-pointer active:scale-95 shadow-lg disabled:opacity-50"
+                    title="Xuất xe độ Three.js sang tệp .GLB để chỉnh sửa trong Blender"
+                  >
+                    {isExportingGlb ? <Box className="w-3 h-3 animate-spin" /> : <Download className="w-3 h-3" />}
+                    <span>Xuất .GLB</span>
+                  </button>
                 </div>
               </div>
 
