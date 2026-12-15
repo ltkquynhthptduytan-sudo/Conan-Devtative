@@ -1,6 +1,6 @@
 import React from 'react';
 import { GameScreen, UserProfile } from '../types';
-import { Compass, BookOpen, Users, MapPin, Sparkles, Volume2, VolumeX, Music, Home, Lightbulb, ShoppingBag, FlaskConical, User, ShieldCheck, Sliders, Flag } from 'lucide-react';
+import { Compass, BookOpen, Users, MapPin, Sparkles, Volume2, VolumeX, Music, Home, Lightbulb, ShoppingBag, FlaskConical, User, ShieldCheck, Sliders, Flag, Wrench } from 'lucide-react';
 import { conanAudio } from '../audio/conanSoundEngine';
 
 import { DetectiveCharacter } from '../data/charactersData';
@@ -132,13 +132,23 @@ export const TopNav: React.FC<TopNavProps> = ({
           </button>
 
           <button
-            onClick={() => setScreen('MAP')}
+            onClick={() => setScreen('OPEN_WORLD')}
             className={`flex items-center gap-2 hover:text-white transition-colors whitespace-nowrap shrink-0 py-1 cursor-pointer ${
-              currentScreen === 'MAP' || currentScreen === 'CITY_LOCATION' ? 'text-red-400 border-b-2 border-red-500 font-semibold' : ''
+              currentScreen === 'OPEN_WORLD' || currentScreen === 'CITY_LOCATION' ? 'text-red-400 border-b-2 border-red-500 font-semibold' : ''
             }`}
           >
-            <MapPin className="w-4 h-4" />
-            <span>Bản Đồ Beika</span>
+            <MapPin className="w-4 h-4 text-emerald-400" />
+            <span>Thế Giới Mở</span>
+          </button>
+
+          <button
+            onClick={() => setScreen('GARAGE')}
+            className={`flex items-center gap-2 hover:text-white transition-colors whitespace-nowrap shrink-0 py-1 cursor-pointer ${
+              currentScreen === 'GARAGE' ? 'text-emerald-400 border-b-2 border-emerald-500 font-semibold' : ''
+            }`}
+          >
+            <Wrench className="w-4 h-4 text-emerald-400" />
+            <span>Gara Xe</span>
           </button>
 
           <button
@@ -312,18 +322,28 @@ export const TopNav: React.FC<TopNavProps> = ({
         </button>
 
         <button
-          onClick={() => setScreen('MAP')}
+          onClick={() => setScreen('OPEN_WORLD')}
           className={`flex flex-col items-center justify-center min-w-[52px] py-1 px-1.5 rounded-xl text-[10px] font-bold transition-all cursor-pointer ${
-            currentScreen === 'MAP' || currentScreen === 'CITY_LOCATION' ? 'text-red-400 bg-red-950/40' : 'text-slate-400 hover:text-slate-200'
+            currentScreen === 'OPEN_WORLD' || currentScreen === 'CITY_LOCATION' ? 'text-emerald-400 bg-emerald-950/40' : 'text-slate-400 hover:text-slate-200'
           }`}
         >
           <MapPin className="w-5 h-5 mb-0.5" />
-          <span>Bản Đồ</span>
+          <span>Thế Giới</span>
+        </button>
+
+        <button
+          onClick={() => setScreen('GARAGE')}
+          className={`flex flex-col items-center justify-center min-w-[48px] py-1 px-1 rounded-xl text-[10px] font-bold transition-all cursor-pointer ${
+            currentScreen === 'GARAGE' ? 'text-emerald-400 bg-emerald-950/40' : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Wrench className="w-5 h-5 mb-0.5" />
+          <span>Gara</span>
         </button>
 
         <button
           onClick={() => setScreen('RACING')}
-          className={`flex flex-col items-center justify-center min-w-[52px] py-1 px-1.5 rounded-xl text-[10px] font-bold transition-all cursor-pointer ${
+          className={`flex flex-col items-center justify-center min-w-[48px] py-1 px-1 rounded-xl text-[10px] font-bold transition-all cursor-pointer ${
             currentScreen === 'RACING' ? 'text-amber-400 bg-amber-950/40' : 'text-slate-400 hover:text-slate-200'
           }`}
         >

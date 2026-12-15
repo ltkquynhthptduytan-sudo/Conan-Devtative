@@ -1,7 +1,7 @@
 import React from 'react';
 import { CaseData, DifficultyLevel } from '../types';
 import { DetectiveCharacter, DETECTIVE_CHARACTERS } from '../data/charactersData';
-import { Play, Shield, Compass, BookOpen, Volume2, Sparkles, Music, Flame, Zap, UserCheck, Flag } from 'lucide-react';
+import { Play, Shield, Compass, BookOpen, Volume2, Music, Flame, Zap, UserCheck, Flag, Navigation, Wrench } from 'lucide-react';
 import { conanAudio } from '../audio/conanSoundEngine';
 import { conanVoice } from '../audio/voiceEngine';
 import { GAME_IMAGES } from '../assets/images';
@@ -25,6 +25,8 @@ interface TitleScreenProps {
   leaderboardEntries?: LeaderboardEntry[];
   onRefreshLeaderboard?: () => void;
   onOpenRacing?: () => void;
+  onOpenWorld?: () => void;
+  onOpenGarage?: () => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
@@ -44,6 +46,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   leaderboardEntries = [],
   onRefreshLeaderboard,
   onOpenRacing,
+  onOpenWorld,
+  onOpenGarage,
 }) => {
   const heroImage = GAME_IMAGES.hero || '/assets/images/conan_deduction_hero_1792666677871.jpg';
   const selectedCaseCustomCount = customEvidenceCounts[selectedCase.id] ?? selectedCase.evidence.length;
@@ -357,6 +361,26 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <Volume2 className="w-4 h-4 text-red-500 animate-pulse" />
             <span>Phát Nhạc Movie 29</span>
           </button>
+
+          {onOpenWorld && (
+            <button
+              onClick={onOpenWorld}
+              className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-3.5 bg-gradient-to-r from-emerald-500 to-cyan-600 hover:from-emerald-400 hover:to-cyan-500 text-slate-950 font-black text-xs sm:text-sm rounded-xl shadow-2xl shadow-emerald-950/50 transition-all uppercase tracking-wider active:scale-95 cursor-pointer"
+            >
+              <Navigation className="w-4 h-4" />
+              <span>Thế Giới Mở Beika (Lái Xe & Đi Bộ)</span>
+            </button>
+          )}
+
+          {onOpenGarage && (
+            <button
+              onClick={onOpenGarage}
+              className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-3.5 bg-gradient-to-r from-teal-500 to-emerald-600 hover:from-teal-400 hover:to-emerald-500 text-slate-950 font-black text-xs sm:text-sm rounded-xl shadow-2xl shadow-emerald-950/50 transition-all uppercase tracking-wider active:scale-95 cursor-pointer"
+            >
+              <Wrench className="w-4 h-4" />
+              <span>Gara Xe (21 Dòng Xe)</span>
+            </button>
+          )}
 
           {onOpenRacing && (
             <button

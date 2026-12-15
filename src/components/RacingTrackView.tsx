@@ -4,15 +4,18 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   ArrowLeft,
+  ArrowLeftRight,
   Box,
   Camera,
   Check,
   Coins,
+  Disc,
   Download,
   Flag,
   Flame,
   Gauge,
   Lock,
+  MapPin,
   Maximize2,
   Minimize2,
   Palette,
@@ -72,6 +75,13 @@ import {
 } from '../three/blenderBridge';
 import { createProceduralTextureSet } from '../three/proceduralTextures';
 import { conanAudio } from '../audio/conanSoundEngine';
+import {
+  loadSelectedTrackId,
+  RACING_TRACKS,
+  RacingTrackSpec,
+  saveSelectedTrackId,
+} from '../data/tracksData';
+import { SteeringWheelControl } from './SteeringWheelControl';
 
 const MODS_OWNED_KEY = 'beika_racing_owned_mods_v2';
 
@@ -117,11 +127,15 @@ interface RacingTrackViewProps {
   onSpendCoins: (amount: number) => boolean;
   onEarnCoins: (amount: number) => void;
   onBack: () => void;
+  onDriveInWorld?: () => void;
+  garageHeadline?: string;
+  blenderCar?: BlenderCarBundle | null;
+  onBlenderCarChange?: (car: BlenderCarBundle | null) => void;
 }
 
 type RacingMode = 'GARAGE' | 'RACE' | 'DRIFT';
 type TuningTab = 'CARS' | 'PRESETS' | 'APPEARANCE' | 'PERFORMANCE';
-type CarFilter = 'ALL' | 'JDM' | 'SUPERCAR' | 'HYPERCAR';
+type CarFilter = 'ALL' | 'JDM' | 'SUPERCAR' | 'HYPERCAR' | 'MUSCLE' | 'SUV_OFFROAD' | 'CLASSIC';
 
 interface RaceHudState {
   speedKmh: number;
@@ -141,26 +155,26 @@ interface RaceHudState {
   liveDriftPts: number;
   driftMultiplier: number;
   totalDriftScore: number;
+  steerVisual: number;
 }
 
 const TOTAL_LAPS = 3;
 const DRIFT_SESSION_SEC = 90;
-const TRACK_HALF_WIDTH = 11.0;
 const TRACK_SAMPLES = 240;
 
-function createAsphaltTexture(maxAniso = 4): THREE.CanvasTexture {
+function createAsphaltTexture(maxAniso = 4, asphaltHex = '#1e222b'): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#1e222b';
+  ctx.fillStyle = asphaltHex;
   ctx.fillRect(0, 0, 512, 512);
 
   for (let i = 0; i < 6500; i++) {
     const x = (i * 73) % 512;
     const y = (i * 197 + Math.floor(i / 7) * 19) % 512;
     const v = 26 + (i % 24);
-    ctx.fillStyle = `rgb(${v},${v + 2},${v + 6})`;
+    ctx.fillStyle = `rgba(${v + 8},${v + 12},${v + 18}, 0.45)`;
     ctx.fillRect(x, y, 2, 2);
   }
 
@@ -181,14 +195,14 @@ function createAsphaltTexture(maxAniso = 4): THREE.CanvasTexture {
   return tex;
 }
 
-function createKerbTexture(): THREE.CanvasTexture {
+function createKerbTexture(colorA = '#dc2626', colorB = '#f8fafc'): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 64;
   canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#dc2626';
+  ctx.fillStyle = colorA;
   ctx.fillRect(0, 0, 64, 128);
-  ctx.fillStyle = '#f8fafc';
+  ctx.fillStyle = colorB;
   ctx.fillRect(0, 128, 64, 128);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -344,17 +358,30 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
   onSpendCoins,
   onEarnCoins,
   onBack,
+  onDriveInWorld,
+  garageHeadline,
+  blenderCar: controlledBlenderCar,
+  onBlenderCarChange,
 }) => {
   const [garageState, setGarageState] = useState<RacingGarageState>(() => loadGarageState());
   const [ownedMods, setOwnedMods] = useState<OwnedModsMap>(() => loadOwnedMods());
   const [mode, setMode] = useState<RacingMode>('GARAGE');
+  const [selectedTrackId, setSelectedTrackId] = useState<string>(() => loadSelectedTrackId());
+  const [isTrackMenuOpen, setIsTrackMenuOpen] = useState(false);
+  const [useSteeringWheel, setUseSteeringWheel] = useState(true);
   const [tuningTab, setTuningTab] = useState<TuningTab>('CARS');
   const [carFilter, setCarFilter] = useState<CarFilter>('ALL');
   const [isFirstPerson, setIsFirstPerson] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [raceRunId, setRaceRunId] = useState(0);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const [blenderCar, setBlenderCar] = useState<BlenderCarBundle | null>(null);
+  const [localBlenderCar, setLocalBlenderCar] = useState<BlenderCarBundle | null>(null);
+  const blenderCar = controlledBlenderCar !== undefined ? controlledBlenderCar : localBlenderCar;
+  const setBlenderCar: React.Dispatch<React.SetStateAction<BlenderCarBundle | null>> = (updater) => {
+    const next = typeof updater === 'function' ? updater(blenderCar) : updater;
+    if (onBlenderCarChange) onBlenderCarChange(next);
+    else setLocalBlenderCar(next);
+  };
   const [viewportShading, setViewportShading] = useState<ViewportShadingMode>('PBR');
   const [studioLighting, setStudioLighting] = useState<StudioLightingPreset>('STUDIO');
   const [autoRotate, setAutoRotate] = useState(true);
@@ -377,6 +404,7 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
     liveDriftPts: 0,
     driftMultiplier: 1,
     totalDriftScore: 0,
+    steerVisual: 0,
   });
 
   const rootWrapperRef = useRef<HTMLDivElement | null>(null);
@@ -396,10 +424,20 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
     brake: false,
     left: false,
     right: false,
+    wheelSteer: 0,
     drift: false,
     nitro: false,
     resetRequested: false,
   });
+
+  const selectedTrack: RacingTrackSpec = useMemo(
+    () => RACING_TRACKS.find((t) => t.id === selectedTrackId) || RACING_TRACKS[0],
+    [selectedTrackId]
+  );
+
+  useEffect(() => {
+    saveSelectedTrackId(selectedTrackId);
+  }, [selectedTrackId]);
 
   const selectedCar: CarSpec = useMemo(
     () => RACING_CARS.find((c) => c.id === garageState.selectedCarId) || RACING_CARS[0],
@@ -526,6 +564,7 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
         brake: false,
         left: false,
         right: false,
+        wheelSteer: 0,
         drift: false,
         nitro: false,
         resetRequested: false,
@@ -714,12 +753,24 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
       // MODE: RACE (3-Lap GP) OR DRIFT (90s Drift Attack)
       // ================================================================
       const isDriftMode = mode === 'DRIFT';
-      scene.background = new THREE.Color(0x0b1222);
-      scene.fog = new THREE.FogExp2(0x0b1222, 0.0024);
+      const track = selectedTrack;
+      const trackHalfW = track.trackHalfWidth;
 
-      scene.add(new THREE.HemisphereLight(0x93c5fd, 0x1e293b, 0.9));
+      scene.background = new THREE.Color(track.skyColor);
+      scene.fog = new THREE.FogExp2(track.fogColor, track.fogDensity);
 
-      const sunLight = new THREE.DirectionalLight(0xfef3c7, 2.25);
+      scene.add(
+        new THREE.HemisphereLight(
+          track.sceneryTheme === 'SNOW' ? 0xe0f2fe : 0x93c5fd,
+          track.sceneryTheme === 'SNOW' ? 0x64748b : 0x1e293b,
+          track.sceneryTheme === 'SNOW' ? 1.15 : 0.92
+        )
+      );
+
+      const sunLight = new THREE.DirectionalLight(
+        track.sceneryTheme === 'SNOW' ? 0xffffff : 0xfef3c7,
+        track.sceneryTheme === 'SNOW' ? 2.35 : 2.25
+      );
       sunLight.position.set(110, 140, 80);
       if (!isSoftwareGl) {
         sunLight.castShadow = true;
@@ -734,33 +785,36 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
       }
       scene.add(sunLight);
 
-      const groundGeo = new THREE.PlaneGeometry(1600, 1600);
-      const groundMat = new THREE.MeshStandardMaterial({
-        color: 0x16261d,
-        roughness: 0.96,
-        metalness: 0.02,
-      });
-      const ground = new THREE.Mesh(groundGeo, groundMat);
-      ground.rotation.x = -Math.PI / 2;
-      ground.position.y = -0.05;
-      ground.receiveShadow = true;
-      scene.add(ground);
-      disposables.push(groundGeo, groundMat);
+      if (track.sceneryTheme === 'BAY') {
+        const waterGeo = new THREE.PlaneGeometry(1800, 1800);
+        const waterMat = new THREE.MeshPhysicalMaterial({
+          color: 0x082f49,
+          roughness: 0.16,
+          metalness: 0.25,
+          clearcoat: 0.65,
+          clearcoatRoughness: 0.18,
+        });
+        const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+        waterMesh.rotation.x = -Math.PI / 2;
+        waterMesh.position.y = -0.18;
+        scene.add(waterMesh);
+        disposables.push(waterGeo, waterMat);
+      } else {
+        const groundGeo = new THREE.PlaneGeometry(1600, 1600);
+        const groundMat = new THREE.MeshStandardMaterial({
+          color: track.groundColor,
+          roughness: track.sceneryTheme === 'SNOW' ? 0.82 : 0.96,
+          metalness: 0.02,
+        });
+        const ground = new THREE.Mesh(groundGeo, groundMat);
+        ground.rotation.x = -Math.PI / 2;
+        ground.position.y = -0.05;
+        ground.receiveShadow = true;
+        scene.add(ground);
+        disposables.push(groundGeo, groundMat);
+      }
 
-      const controlPts = [
-        new THREE.Vector3(0, 0, -140),
-        new THREE.Vector3(105, 0, -140),
-        new THREE.Vector3(175, 0, -85),
-        new THREE.Vector3(165, 0, 15),
-        new THREE.Vector3(95, 0, 55),
-        new THREE.Vector3(120, 0, 135),
-        new THREE.Vector3(35, 0, 175),
-        new THREE.Vector3(-85, 0, 150),
-        new THREE.Vector3(-160, 0, 75),
-        new THREE.Vector3(-140, 0, -25),
-        new THREE.Vector3(-175, 0, -105),
-        new THREE.Vector3(-95, 0, -140),
-      ];
+      const controlPts = track.controlPoints.map(([x, z]) => new THREE.Vector3(x, 0, z));
       const trackCurve = new THREE.CatmullRomCurve3(controlPts, true, 'catmullrom', 0.5);
       const trackPts = trackCurve.getSpacedPoints(TRACK_SAMPLES);
       trackPts.pop();
@@ -778,22 +832,35 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
         trackRights.push(r);
       }
 
-      const asphaltTex = createAsphaltTexture(maxAniso);
-      const asphaltGeo = buildTrackRibbonGeometry(trackPts, TRACK_HALF_WIDTH, 0.01, 1, 75);
+      if (track.sceneryTheme === 'BAY') {
+        const causewayGeo = buildTrackRibbonGeometry(trackPts, trackHalfW + 3.2, -0.04, 1, 60);
+        const causewayMat = new THREE.MeshStandardMaterial({
+          color: 0x1e293b,
+          roughness: 0.85,
+          metalness: 0.25,
+        });
+        const causewayMesh = new THREE.Mesh(causewayGeo, causewayMat);
+        causewayMesh.receiveShadow = true;
+        scene.add(causewayMesh);
+        disposables.push(causewayGeo, causewayMat);
+      }
+
+      const asphaltTex = createAsphaltTexture(maxAniso, track.asphaltTint);
+      const asphaltGeo = buildTrackRibbonGeometry(trackPts, trackHalfW, 0.01, 1, 75);
       const asphaltMat = new THREE.MeshStandardMaterial({
         map: asphaltTex,
-        roughness: 0.78,
-        metalness: 0.08,
+        roughness: track.sceneryTheme === 'SNOW' ? 0.58 : 0.78,
+        metalness: track.sceneryTheme === 'SNOW' ? 0.16 : 0.08,
       });
       const asphaltMesh = new THREE.Mesh(asphaltGeo, asphaltMat);
       asphaltMesh.receiveShadow = true;
       scene.add(asphaltMesh);
       disposables.push(asphaltTex, asphaltGeo, asphaltMat);
 
-      const kerbTex = createKerbTexture();
+      const kerbTex = createKerbTexture(track.kerbColorA, track.kerbColorB);
       const kerbMat = new THREE.MeshStandardMaterial({ map: kerbTex, roughness: 0.6 });
       const wallMat = new THREE.MeshStandardMaterial({
-        color: 0x334155,
+        color: track.sceneryTheme === 'SNOW' ? 0x64748b : 0x334155,
         roughness: 0.5,
         metalness: 0.45,
       });
@@ -802,8 +869,8 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
       ([-1, 1] as const).forEach((sideSign) => {
         const kerbGeo = buildSideStripGeometry(
           trackPts,
-          TRACK_HALF_WIDTH,
-          TRACK_HALF_WIDTH + 1.35,
+          trackHalfW,
+          trackHalfW + 1.35,
           sideSign,
           0.02,
           0.06,
@@ -815,8 +882,8 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
 
         const barrierGeo = buildSideStripGeometry(
           trackPts,
-          TRACK_HALF_WIDTH + 1.45,
-          TRACK_HALF_WIDTH + 2.0,
+          trackHalfW + 1.45,
+          trackHalfW + 2.0,
           sideSign,
           0.02,
           0.95,
@@ -833,7 +900,7 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
       const sfAngle = Math.atan2(sfTan.x, sfTan.z);
 
       const checkTex = createCheckeredTexture();
-      const sfLineGeo = new THREE.PlaneGeometry(TRACK_HALF_WIDTH * 1.95, 3.6);
+      const sfLineGeo = new THREE.PlaneGeometry(trackHalfW * 1.95, 3.6);
       const sfLineMat = new THREE.MeshStandardMaterial({ map: checkTex, roughness: 0.7 });
       const sfLine = new THREE.Mesh(sfLineGeo, sfLineMat);
       sfLine.rotation.x = -Math.PI / 2;
@@ -847,64 +914,211 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
       gantry.rotation.y = sfAngle;
       const pillarMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.3 });
       const bannerMat = new THREE.MeshStandardMaterial({
-        color: isDriftMode ? 0x0ea5e9 : 0xdc2626,
-        emissive: isDriftMode ? 0x0369a1 : 0x991b1b,
-        emissiveIntensity: 0.75,
+        color: isDriftMode ? 0x0ea5e9 : track.gantryColor,
+        emissive: isDriftMode ? 0x0369a1 : track.gantryColor,
+        emissiveIntensity: 0.65,
       });
       const pGeo = new THREE.BoxGeometry(0.9, 7.2, 0.9);
       const pL = new THREE.Mesh(pGeo, pillarMat);
-      pL.position.set(TRACK_HALF_WIDTH + 1.2, 3.6, 0);
+      pL.position.set(trackHalfW + 1.2, 3.6, 0);
       const pR = new THREE.Mesh(pGeo, pillarMat);
-      pR.position.set(-(TRACK_HALF_WIDTH + 1.2), 3.6, 0);
-      const crossGeo = new THREE.BoxGeometry(TRACK_HALF_WIDTH * 2 + 3.2, 1.5, 1.1);
+      pR.position.set(-(trackHalfW + 1.2), 3.6, 0);
+      const crossGeo = new THREE.BoxGeometry(trackHalfW * 2 + 3.2, 1.5, 1.1);
       const cross = new THREE.Mesh(crossGeo, bannerMat);
       cross.position.set(0, 6.9, 0);
       gantry.add(pL, pR, cross);
       scene.add(gantry);
       disposables.push(pillarMat, bannerMat, pGeo, crossGeo);
 
-      const towerGeo = new THREE.BoxGeometry(14, 1, 14);
-      const towerMat = new THREE.MeshStandardMaterial({
-        color: 0x1e293b,
-        emissive: 0x0f172a,
-        roughness: 0.5,
-      });
-      const winMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
       const poleGeo = new THREE.CylinderGeometry(0.18, 0.25, 11, 8);
       const lampGeo = new THREE.BoxGeometry(1.6, 0.4, 0.7);
-      const lampMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
-      disposables.push(towerGeo, towerMat, winMat, poleGeo, lampGeo, lampMat);
+      const lampMat = new THREE.MeshBasicMaterial({
+        color:
+          track.sceneryTheme === 'BAY'
+            ? 0x38bdf8
+            : track.sceneryTheme === 'MOUNTAIN'
+              ? 0xfdba74
+              : track.sceneryTheme === 'SNOW'
+                ? 0xe0f2fe
+                : 0xfef08a,
+      });
+      disposables.push(poleGeo, lampGeo, lampMat);
 
       for (let i = 0; i < N; i += 16) {
         const pt = trackPts[i];
         const rt = trackRights[i];
         const pole = new THREE.Mesh(poleGeo, pillarMat);
-        pole.position.set(pt.x + rt.x * (TRACK_HALF_WIDTH + 3.2), 5.5, pt.z + rt.z * (TRACK_HALF_WIDTH + 3.2));
+        pole.position.set(pt.x + rt.x * (trackHalfW + 3.2), 5.5, pt.z + rt.z * (trackHalfW + 3.2));
         scene.add(pole);
         const lamp = new THREE.Mesh(lampGeo, lampMat);
-        lamp.position.set(pt.x + rt.x * (TRACK_HALF_WIDTH + 2.4), 11, pt.z + rt.z * (TRACK_HALF_WIDTH + 2.4));
+        lamp.position.set(pt.x + rt.x * (trackHalfW + 2.4), 11, pt.z + rt.z * (trackHalfW + 2.4));
         lamp.lookAt(pt.x, 0, pt.z);
         scene.add(lamp);
       }
 
-      for (let b = 0; b < 38; b++) {
-        const ang = (b / 38) * Math.PI * 2;
-        const dist = 235 + (b % 4) * 35;
-        const bx = Math.cos(ang) * dist;
-        const bz = Math.sin(ang) * dist;
-        const bh = 28 + ((b * 17) % 62);
-        const bMesh = new THREE.Mesh(towerGeo, towerMat);
-        bMesh.scale.set(1 + (b % 3) * 0.4, bh, 1 + ((b + 1) % 3) * 0.35);
-        bMesh.position.set(bx, bh * 0.5, bz);
-        scene.add(bMesh);
+      const isClearOfTrack = (wx: number, wz: number, minClear: number): boolean => {
+        const c2 = minClear * minClear;
+        for (let i = 0; i < N; i += 2) {
+          const dx = wx - trackPts[i].x;
+          const dz = wz - trackPts[i].z;
+          if (dx * dx + dz * dz < c2) return false;
+        }
+        return true;
+      };
 
-        const topBeacon = new THREE.Mesh(
-          new THREE.BoxGeometry(2.2, 1.2, 2.2),
-          b % 2 === 0 ? winMat : lampMat
-        );
-        topBeacon.position.set(bx, bh + 0.6, bz);
-        scene.add(topBeacon);
-        disposables.push(topBeacon.geometry);
+      // Themed 3D Trackside Scenery (CITY / MOUNTAIN / BAY / SNOW)
+      if (track.sceneryTheme === 'CITY') {
+        const towerGeo = new THREE.BoxGeometry(14, 1, 14);
+        const towerMat = new THREE.MeshStandardMaterial({
+          color: 0x1e293b,
+          emissive: 0x0f172a,
+          roughness: 0.5,
+        });
+        const winMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+        const beaconGeo = new THREE.BoxGeometry(2.2, 1.2, 2.2);
+        disposables.push(towerGeo, towerMat, winMat, beaconGeo);
+
+        for (let b = 0; b < 38; b++) {
+          const ang = (b / 38) * Math.PI * 2;
+          const dist = 240 + (b % 4) * 35;
+          const bx = Math.cos(ang) * dist;
+          const bz = Math.sin(ang) * dist;
+          const bh = 28 + ((b * 17) % 62);
+          const bMesh = new THREE.Mesh(towerGeo, towerMat);
+          bMesh.scale.set(1 + (b % 3) * 0.4, bh, 1 + ((b + 1) % 3) * 0.35);
+          bMesh.position.set(bx, bh * 0.5, bz);
+          scene.add(bMesh);
+
+          const topBeacon = new THREE.Mesh(beaconGeo, b % 2 === 0 ? winMat : lampMat);
+          topBeacon.position.set(bx, bh + 0.6, bz);
+          scene.add(topBeacon);
+        }
+      } else if (track.sceneryTheme === 'MOUNTAIN' || track.sceneryTheme === 'SNOW') {
+        const isSnow = track.sceneryTheme === 'SNOW';
+        const peakGeo = new THREE.ConeGeometry(42, 72, 7);
+        const peakMat = new THREE.MeshStandardMaterial({
+          color: isSnow ? 0x64748b : 0x263829,
+          roughness: 0.92,
+        });
+        const capGeo = new THREE.ConeGeometry(22, 34, 7);
+        const capMat = new THREE.MeshStandardMaterial({
+          color: 0xf8fafc,
+          roughness: 0.78,
+        });
+        disposables.push(peakGeo, peakMat, capGeo, capMat);
+
+        for (let m = 0; m < 22; m++) {
+          const ang = (m / 22) * Math.PI * 2;
+          const dist = 250 + (m % 3) * 42;
+          const mx = Math.cos(ang) * dist;
+          const mz = Math.sin(ang) * dist;
+          const peak = new THREE.Mesh(peakGeo, peakMat);
+          const sc = 0.85 + (m % 4) * 0.28;
+          peak.scale.set(sc, sc * (0.9 + (m % 3) * 0.25), sc);
+          peak.position.set(mx, 32 * sc, mz);
+          peak.rotation.y = m * 0.7;
+          scene.add(peak);
+          if (isSnow) {
+            const cap = new THREE.Mesh(capGeo, capMat);
+            cap.scale.set(sc, sc * 0.95, sc);
+            cap.position.set(mx, 54 * sc, mz);
+            cap.rotation.y = m * 0.7;
+            scene.add(cap);
+          }
+        }
+
+        // Instanced mountain pine trees along slopes clear of the road
+        const pineGeo = new THREE.ConeGeometry(2.5, 8.2, 6);
+        const pineMat = new THREE.MeshStandardMaterial({
+          color: isSnow ? 0x1e3a34 : 0x14532d,
+          roughness: 0.88,
+        });
+        const trunkGeo = new THREE.CylinderGeometry(0.35, 0.45, 2.2, 6);
+        const trunkMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 });
+        disposables.push(pineGeo, pineMat, trunkGeo, trunkMat);
+
+        const treeCoords: Array<[number, number, number]> = [];
+        for (let i = 0; i < N; i += 3) {
+          for (const side of [-1, 1] as const) {
+            const d = trackHalfW + 14 + ((i * 7 + (side > 0 ? 5 : 11)) % 22);
+            const tx = trackPts[i].x + trackRights[i].x * side * d;
+            const tz = trackPts[i].z + trackRights[i].z * side * d;
+            if (isClearOfTrack(tx, tz, trackHalfW + 10)) {
+              treeCoords.push([tx, tz, 0.8 + ((i * 13) % 7) * 0.08]);
+            }
+          }
+        }
+        if (treeCoords.length > 0) {
+          const pines = new THREE.InstancedMesh(pineGeo, pineMat, treeCoords.length);
+          const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCoords.length);
+          const dummy = new THREE.Object3D();
+          treeCoords.forEach(([tx, tz, sc], idx) => {
+            dummy.position.set(tx, 1.1 * sc, tz);
+            dummy.scale.setScalar(sc);
+            dummy.updateMatrix();
+            trunks.setMatrixAt(idx, dummy.matrix);
+
+            dummy.position.set(tx, 5.4 * sc, tz);
+            dummy.updateMatrix();
+            pines.setMatrixAt(idx, dummy.matrix);
+          });
+          pines.instanceMatrix.needsUpdate = true;
+          trunks.instanceMatrix.needsUpdate = true;
+          scene.add(trunks, pines);
+        }
+      } else if (track.sceneryTheme === 'BAY') {
+        // Illuminated Suspension Bridge Pylons & Harbor Skyline Towers
+        const pylonGeo = new THREE.BoxGeometry(2.6, 46, 2.6);
+        const pylonMat = new THREE.MeshStandardMaterial({
+          color: 0xe2e8f0,
+          metalness: 0.5,
+          roughness: 0.35,
+        });
+        const bridgeBeamGeo = new THREE.BoxGeometry(trackHalfW * 2 + 12, 1.6, 2.0);
+        const bridgeGlowMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+        disposables.push(pylonGeo, pylonMat, bridgeBeamGeo, bridgeGlowMat);
+
+        for (let k = 0; k < 4; k++) {
+          const idx = Math.floor(((k + 0.25) / 4) * N) % N;
+          const pt = trackPts[idx];
+          const rt = trackRights[idx];
+          const tn = trackTangents[idx];
+          const yaw = Math.atan2(tn.x, tn.z);
+          const arch = new THREE.Group();
+          arch.position.set(pt.x, 0, pt.z);
+          arch.rotation.y = yaw;
+          const pLeft = new THREE.Mesh(pylonGeo, pylonMat);
+          pLeft.position.set(trackHalfW + 4.8, 22, 0);
+          const pRight = new THREE.Mesh(pylonGeo, pylonMat);
+          pRight.position.set(-(trackHalfW + 4.8), 22, 0);
+          const topBeam = new THREE.Mesh(bridgeBeamGeo, pylonMat);
+          topBeam.position.set(0, 38, 0);
+          const neonBeam = new THREE.Mesh(bridgeBeamGeo, bridgeGlowMat);
+          neonBeam.scale.set(1, 0.35, 0.6);
+          neonBeam.position.set(0, 39.2, 0);
+          arch.add(pLeft, pRight, topBeam, neonBeam);
+          scene.add(arch);
+        }
+
+        const portTowerGeo = new THREE.BoxGeometry(16, 1, 16);
+        const portTowerMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.55 });
+        const beaconGeo = new THREE.BoxGeometry(3, 1.2, 3);
+        disposables.push(portTowerGeo, portTowerMat, beaconGeo);
+
+        for (let b = 0; b < 24; b++) {
+          const ang = (b / 24) * Math.PI * 2;
+          const dist = 265 + (b % 3) * 38;
+          const bx = Math.cos(ang) * dist;
+          const bz = Math.sin(ang) * dist;
+          const bh = 32 + ((b * 19) % 58);
+          const tMesh = new THREE.Mesh(portTowerGeo, portTowerMat);
+          tMesh.scale.set(1 + (b % 2) * 0.4, bh, 1 + (b % 3) * 0.3);
+          tMesh.position.set(bx, bh * 0.5, bz);
+          scene.add(tMesh);
+          const bLamp = new THREE.Mesh(beaconGeo, b % 2 === 0 ? bridgeGlowMat : lampMat);
+          bLamp.position.set(bx, bh + 0.6, bz);
+          scene.add(bLamp);
+        }
       }
 
       // Pooled Rear Tire Smoke Particles (zero per-frame allocations!)
@@ -1182,8 +1396,10 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
         }
         fwdSpeed = Math.max(-14, Math.min(effectiveMaxSpeed, fwdSpeed));
 
-        // Drift & Steering Physics
-        const steerInput = canDrive ? (inp.left ? 1 : 0) - (inp.right ? 1 : 0) : 0;
+        // Drift & Steering Physics (supports keyboard OR rotary SteeringWheelControl)
+        const keySteer = (inp.left ? 1 : 0) - (inp.right ? 1 : 0);
+        const rawSteer = Math.abs(inp.wheelSteer) > 0.02 ? inp.wheelSteer : keySteer;
+        const steerInput = canDrive ? THREE.MathUtils.clamp(rawSteer, -1, 1) : 0;
         phys.steerVisual = THREE.MathUtils.damp(phys.steerVisual, steerInput * 0.44, 12, dt);
 
         const totalSpeed = Math.hypot(fwdSpeed, latSpeed);
@@ -1211,10 +1427,11 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
         let newFwd = prevWorldVx * nFwdX + prevWorldVz * nFwdZ;
         let newLat = prevWorldVx * nRightX + prevWorldVz * nRightZ;
 
-        // Lateral tire grip: low during drift/handbrake so rear slides out smoothly, high otherwise
-        const lateralGrip = wantsDrift
+        // Lateral tire grip scaled by active track surface (e.g. Snow = slippier, Bay = grippier)
+        const baseGrip = wantsDrift
           ? 1.55 + selectedCarStats.driftScore * 0.1
           : 7.4 + selectedCarStats.handlingScore * 0.35;
+        const lateralGrip = baseGrip * track.gripMultiplier;
         newLat = THREE.MathUtils.damp(newLat, 0, lateralGrip, dt);
 
         // Kick out tail cleanly when initiating drift with steering
@@ -1308,7 +1525,7 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
         const relX = phys.pos.x - cp.x;
         const relZ = phys.pos.z - cp.z;
         const lateralDist = relX * rt.x + relZ * rt.z;
-        const maxLateral = TRACK_HALF_WIDTH - 0.65;
+        const maxLateral = trackHalfW - 0.65;
         if (Math.abs(lateralDist) > maxLateral) {
           const clampedLat = Math.sign(lateralDist) * maxLateral;
           const corr = clampedLat - lateralDist;
@@ -1490,6 +1707,7 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
             liveDriftPts: Math.round(phys.liveDriftPts),
             driftMultiplier: phys.driftMultiplier,
             totalDriftScore: phys.totalDriftScore,
+            steerVisual: steerInput,
           }));
         }
 
@@ -1552,7 +1770,7 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
       renderer.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, raceRunId]);
+  }, [mode, raceRunId, selectedTrack.id]);
 
   // Live Garage Car Builder (procedural OR custom imported Blender .GLB)
   useEffect(() => {
@@ -1899,7 +2117,7 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
     showToast(`Đã nâng ${label} lên Lv.${curLv + 1}!`);
   };
 
-  const startSession = (targetMode: 'RACE' | 'DRIFT') => {
+  const resetHudForSession = (targetMode: 'RACE' | 'DRIFT') => {
     setHud({
       speedKmh: 0,
       nitroPct: 100,
@@ -1918,7 +2136,31 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
       liveDriftPts: 0,
       driftMultiplier: 1,
       totalDriftScore: 0,
+      steerVisual: 0,
     });
+  };
+
+  const handleSelectTrack = (trackId: string) => {
+    const trk = RACING_TRACKS.find((t) => t.id === trackId) || RACING_TRACKS[0];
+    setSelectedTrackId(trk.id);
+    setIsTrackMenuOpen(false);
+    conanAudio.playClueFound();
+    showToast(`Đã chuyển đường đua: ${trk.name} (${trk.badge})`);
+    if (mode !== 'GARAGE') {
+      resetHudForSession(mode === 'DRIFT' ? 'DRIFT' : 'RACE');
+      setRaceRunId((n) => n + 1);
+    }
+  };
+
+  const handleCycleNextTrack = () => {
+    const idx = RACING_TRACKS.findIndex((t) => t.id === selectedTrack.id);
+    const next = RACING_TRACKS[(idx + 1) % RACING_TRACKS.length];
+    handleSelectTrack(next.id);
+  };
+
+  const startSession = (targetMode: 'RACE' | 'DRIFT') => {
+    setIsTrackMenuOpen(false);
+    resetHudForSession(targetMode);
     setMode(targetMode);
     setRaceRunId((n) => n + 1);
     conanAudio.playEpiphany();
@@ -1975,26 +2217,91 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
               <Flag className="w-4 h-4 text-red-500" />
               <span>
                 {mode === 'GARAGE'
-                  ? `Xưởng Độ Xe 3D · ${RACING_CARS.length} Siêu Xe`
+                  ? garageHeadline || `Gara Độ Xe 3D · ${RACING_CARS.length} Dòng Xe`
                   : mode === 'DRIFT'
-                    ? 'Beika Drift Arena (90s)'
-                    : 'Beika Grand Prix Circuit'}
+                    ? `Drift Arena · ${selectedTrack.name}`
+                    : selectedTrack.name}
               </span>
             </h1>
             <p className="text-[10px] sm:text-xs text-slate-400">
-              {selectedCar.name} · {selectedCarStats.topSpeedKmh} km/h · Drift {selectedCarStats.driftScore}/10
+              {selectedCar.name} · {selectedCarStats.topSpeedKmh} km/h · Map: {selectedTrack.name}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-950/70 border border-amber-500/40 text-amber-300 text-xs font-bold font-mono">
             <Coins className="w-3.5 h-3.5 text-amber-400" />
             <span>{conanCoins} Xu</span>
           </div>
 
+          <div className="relative">
+            <button
+              onClick={() => setIsTrackMenuOpen((v) => !v)}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-cyan-500/60 text-xs font-bold text-cyan-300 cursor-pointer active:scale-95"
+              title="Chọn hoặc chuyển sang đường đua khác"
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Chuyển Đường Đua</span>
+              <span className="hidden sm:inline text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-950 border border-cyan-500/40 text-cyan-200">
+                {selectedTrack.badge}
+              </span>
+            </button>
+
+            {isTrackMenuOpen && (
+              <div className="absolute right-0 mt-2 w-72 rounded-2xl bg-slate-900 border border-slate-700 p-2.5 shadow-2xl z-50 flex flex-col gap-1.5">
+                <div className="flex items-center justify-between px-1 pb-1 border-b border-slate-800">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-cyan-300 font-bold">
+                    Chọn Đường Đua ({RACING_TRACKS.length} Map)
+                  </span>
+                  <button
+                    onClick={handleCycleNextTrack}
+                    className="text-[10px] font-bold text-amber-300 hover:text-amber-200 cursor-pointer"
+                  >
+                    Đổi Nhanh ↻
+                  </button>
+                </div>
+                {RACING_TRACKS.map((trk) => {
+                  const active = trk.id === selectedTrack.id;
+                  return (
+                    <button
+                      key={trk.id}
+                      onClick={() => handleSelectTrack(trk.id)}
+                      className={`w-full text-left p-2 rounded-xl border transition-all cursor-pointer ${
+                        active
+                          ? 'bg-cyan-950/70 border-cyan-400 text-white'
+                          : 'bg-slate-950/80 border-slate-800 text-slate-300 hover:border-slate-600'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold truncate">{trk.name}</span>
+                        <span className="text-[10px] font-mono text-amber-300 shrink-0">
+                          {active ? 'Đang Chọn' : trk.difficulty}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-slate-400 mt-0.5 truncate">{trk.subtitle}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           {isPlaying && (
             <>
+              <button
+                onClick={() => setUseSteeringWheel((v) => !v)}
+                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer active:scale-95 ${
+                  useSteeringWheel
+                    ? 'bg-emerald-600 text-white border-emerald-400'
+                    : 'bg-slate-900 text-slate-200 border-slate-700 hover:bg-slate-800'
+                }`}
+                title="Chuyển đổi giữa Vô Lăng xoay và nút ◀ ▶"
+              >
+                <Disc className="w-3.5 h-3.5" />
+                <span>{useSteeringWheel ? 'Vô Lăng' : 'Nút ◀ ▶'}</span>
+              </button>
+
               <button
                 onClick={() => setIsFirstPerson((v) => !v)}
                 className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer active:scale-95 ${
@@ -2197,6 +2504,26 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
 
                 <div className="flex flex-wrap items-center gap-2 pointer-events-auto">
                   <button
+                    onClick={handleCycleNextTrack}
+                    className="flex items-center gap-2 px-3.5 py-3 rounded-xl bg-slate-900/95 hover:bg-slate-800 border border-cyan-500/60 text-cyan-300 font-bold text-xs uppercase tracking-wider shadow-xl active:scale-95 cursor-pointer"
+                    title="Chuyển nhanh sang map đường đua tiếp theo"
+                  >
+                    <ArrowLeftRight className="w-4 h-4" />
+                    <span>Đổi Đường Đua</span>
+                  </button>
+                  {onDriveInWorld && (
+                    <button
+                      onClick={() => {
+                        conanAudio.playEpiphany();
+                        onDriveInWorld();
+                      }}
+                      className="flex items-center gap-2 px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs sm:text-sm uppercase tracking-wider shadow-xl active:scale-95 cursor-pointer"
+                    >
+                      <Wrench className="w-4 h-4" />
+                      <span>Lái Ra Phố Beika</span>
+                    </button>
+                  )}
+                  <button
                     onClick={() => startSession('DRIFT')}
                     className="flex items-center gap-2 px-4 py-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-black text-xs sm:text-sm uppercase tracking-wider shadow-xl active:scale-95 cursor-pointer"
                   >
@@ -2317,24 +2644,40 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
                 <span>C: 1P/3P</span>
               </div>
 
-              {/* Mobile & Touch Controls (Left Steering, Right Drift + Nitro + Brake + Gas) */}
+              {/* Mobile & Touch Controls (Left Steering Wheel or Buttons, Right Drift + Nitro + Brake + Gas) */}
               {!hud.finished && (
-                <div className="absolute bottom-3 left-3 right-3 flex items-end justify-between pointer-events-none lg:opacity-80">
+                <div
+                  className={`absolute bottom-3 left-3 right-3 flex items-end justify-between pointer-events-none ${
+                    useSteeringWheel ? 'lg:opacity-95' : 'lg:opacity-80'
+                  }`}
+                >
                   <div className="flex items-center gap-2 pointer-events-auto">
-                    <button
-                      type="button"
-                      {...bindTouchHold('left')}
-                      className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-slate-900/85 active:bg-red-600 border border-slate-600 text-white font-black text-xl flex items-center justify-center shadow-xl touch-none select-none cursor-pointer"
-                    >
-                      ◀
-                    </button>
-                    <button
-                      type="button"
-                      {...bindTouchHold('right')}
-                      className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-slate-900/85 active:bg-red-600 border border-slate-600 text-white font-black text-xl flex items-center justify-center shadow-xl touch-none select-none cursor-pointer"
-                    >
-                      ▶
-                    </button>
+                    {useSteeringWheel ? (
+                      <SteeringWheelControl
+                        size={134}
+                        externalSteer={hud.steerVisual}
+                        onSteerChange={(v) => {
+                          inputRef.current.wheelSteer = v;
+                        }}
+                      />
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          {...bindTouchHold('left')}
+                          className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-slate-900/85 active:bg-red-600 border border-slate-600 text-white font-black text-xl flex items-center justify-center shadow-xl touch-none select-none cursor-pointer"
+                        >
+                          ◀
+                        </button>
+                        <button
+                          type="button"
+                          {...bindTouchHold('right')}
+                          className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-slate-900/85 active:bg-red-600 border border-slate-600 text-white font-black text-xl flex items-center justify-center shadow-xl touch-none select-none cursor-pointer"
+                        >
+                          ▶
+                        </button>
+                      </>
+                    )}
                   </div>
 
                   <div className="flex items-end gap-1.5 sm:gap-2 pointer-events-auto">
@@ -2410,6 +2753,13 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
                         Về Xưởng Độ Xe
                       </button>
                       <button
+                        onClick={handleCycleNextTrack}
+                        className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-cyan-950 hover:bg-cyan-900 border border-cyan-500/60 text-cyan-200 text-xs font-bold cursor-pointer"
+                      >
+                        <ArrowLeftRight className="w-3.5 h-3.5" />
+                        <span>Chuyển Đường Đua Khác</span>
+                      </button>
+                      <button
                         onClick={() => startSession(mode === 'DRIFT' ? 'DRIFT' : 'RACE')}
                         className="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-black uppercase tracking-wider cursor-pointer"
                       >
@@ -2423,9 +2773,47 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
           )}
         </div>
 
-        {/* GARAGE Right Side: Tuning & 12-Car Selector Panel */}
+        {/* GARAGE Right Side: Track Map Selector, Tuning & Vehicle Catalog */}
         {mode === 'GARAGE' && (
           <div className="lg:col-span-5 bg-slate-900/95 border border-slate-800 rounded-2xl p-3.5 sm:p-4 flex flex-col gap-3 max-h-[620px] overflow-y-auto">
+            {/* 4 Selectable Racing Track Maps */}
+            <div className="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800">
+              <div className="flex items-center justify-between text-[11px] font-mono uppercase text-cyan-300 font-bold mb-2">
+                <span className="flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-red-400" />
+                  Chọn Map Đường Đua ({RACING_TRACKS.length} Map)
+                </span>
+                <span className="text-slate-400">{selectedTrack.badge}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {RACING_TRACKS.map((trk) => {
+                  const active = trk.id === selectedTrack.id;
+                  return (
+                    <button
+                      key={trk.id}
+                      onClick={() => {
+                        setSelectedTrackId(trk.id);
+                        conanAudio.playClueFound();
+                      }}
+                      className={`p-2 rounded-xl border text-left transition-all cursor-pointer active:scale-[0.98] ${
+                        active
+                          ? 'bg-cyan-950/60 border-cyan-400 ring-1 ring-cyan-400/50 text-white'
+                          : 'bg-slate-900/80 border-slate-800 text-slate-300 hover:border-slate-600'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11px] font-bold truncate">{trk.name}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-slate-800 text-[9px] font-mono text-amber-300 shrink-0">
+                          {trk.difficulty}
+                        </span>
+                      </div>
+                      <div className="text-[9px] text-slate-400 mt-0.5 truncate">{trk.subtitle}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* 5 Live Stat Bars */}
             <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-slate-950/90 border border-slate-800">
               <div>
@@ -2569,14 +2957,17 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
               </div>
             )}
 
-            {/* Tab 1: 12-Car Catalog with Category Filters */}
+            {/* Tab 1: Multi-Category Vehicle Catalog */}
             {tuningTab === 'CARS' && (
               <div className="space-y-2.5">
-                <div className="grid grid-cols-4 gap-1.5">
+                <div className="flex flex-wrap gap-1.5">
                   {(
                     [
-                      { id: 'ALL', label: 'Tất Cả' },
+                      { id: 'ALL', label: `Tất Cả (${RACING_CARS.length})` },
                       { id: 'JDM', label: 'JDM' },
+                      { id: 'CLASSIC', label: 'Xe Cổ' },
+                      { id: 'MUSCLE', label: 'Cơ Bắp Mỹ' },
+                      { id: 'SUV_OFFROAD', label: 'SUV & Bán Tải' },
                       { id: 'SUPERCAR', label: 'Siêu Xe' },
                       { id: 'HYPERCAR', label: 'Hypercar' },
                     ] as const
@@ -2584,9 +2975,9 @@ export const RacingTrackView: React.FC<RacingTrackViewProps> = ({
                     <button
                       key={cat.id}
                       onClick={() => setCarFilter(cat.id)}
-                      className={`py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer transition-all ${
                         carFilter === cat.id
-                          ? 'bg-slate-800 border-red-500 text-white'
+                          ? 'bg-red-600 border-red-400 text-white shadow'
                           : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
                       }`}
                     >

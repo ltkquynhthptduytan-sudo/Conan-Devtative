@@ -103,9 +103,68 @@ function createSideProfileShape(archetype: CarChassisArchetype, L: number): THRE
     return s;
   }
 
-  if (archetype === 'NISSAN_R34' || archetype === 'AE86_TRUENO') {
-    // Crisp sculpted JDM coupe beltline
-    const frontH = archetype === 'AE86_TRUENO' ? 0.51 : 0.56;
+  if (archetype === 'VW_BEETLE') {
+    s.moveTo(-halfL * 0.94, 0.24);
+    s.lineTo(halfL * 0.94, 0.22);
+    s.bezierCurveTo(halfL * 1.0, 0.52, halfL * 0.62, 0.68, halfL * 0.36, 0.72);
+    s.lineTo(-halfL * 0.45, 0.74);
+    s.bezierCurveTo(-halfL * 0.85, 0.72, -halfL * 0.98, 0.5, -halfL * 0.94, 0.24);
+    s.closePath();
+    return s;
+  }
+
+  if (archetype === 'PORSCHE_356A') {
+    s.moveTo(-halfL * 0.96, 0.22);
+    s.lineTo(halfL * 0.95, 0.19);
+    s.bezierCurveTo(halfL * 1.02, 0.45, halfL * 0.64, 0.61, halfL * 0.28, 0.66);
+    s.lineTo(-halfL * 0.55, 0.68);
+    s.bezierCurveTo(-halfL * 0.88, 0.64, -halfL * 0.99, 0.42, -halfL * 0.96, 0.22);
+    s.closePath();
+    return s;
+  }
+
+  if (archetype === 'G_WAGON_SUV') {
+    // Tall boxy off-road Mercedes G-Class lower body
+    s.moveTo(-halfL, 0.36);
+    s.lineTo(halfL * 0.97, 0.34);
+    s.lineTo(halfL, 0.9);
+    s.lineTo(halfL * 0.34, 0.98);
+    s.lineTo(-halfL * 0.96, 0.98);
+    s.lineTo(-halfL, 0.46);
+    s.closePath();
+    return s;
+  }
+
+  if (archetype === 'PICKUP_TRUCK') {
+    // Raised pickup truck body with front cab beltline & lower rear cargo bed rail
+    s.moveTo(-halfL, 0.36);
+    s.lineTo(halfL * 0.97, 0.34);
+    s.lineTo(halfL, 0.86);
+    s.lineTo(halfL * 0.34, 0.96);
+    s.lineTo(-halfL * 0.18, 0.96);
+    s.lineTo(-halfL * 0.2, 0.9);
+    s.lineTo(-halfL * 0.97, 0.9);
+    s.lineTo(-halfL, 0.48);
+    s.closePath();
+    return s;
+  }
+
+  if (archetype === 'MUSCLE_MUSTANG' || archetype === 'MUSCLE_CHALLENGER') {
+    // Long muscular front hood & wide haunches
+    s.moveTo(-halfL, 0.23);
+    s.lineTo(halfL * 0.98, 0.2);
+    s.lineTo(halfL, 0.62);
+    s.lineTo(halfL * 0.24, 0.74);
+    s.lineTo(-halfL * 0.62, 0.77);
+    s.lineTo(-halfL * 0.98, 0.74);
+    s.lineTo(-halfL, 0.36);
+    s.closePath();
+    return s;
+  }
+
+  if (archetype === 'NISSAN_R34' || archetype === 'AE86_TRUENO' || archetype === 'WRX_STI' || archetype === 'POLICE_R35') {
+    // Crisp sculpted JDM coupe / rally sedan beltline
+    const frontH = archetype === 'AE86_TRUENO' ? 0.51 : archetype === 'POLICE_R35' ? 0.54 : 0.58;
     s.moveTo(-halfL, 0.22);
     s.lineTo(halfL * 0.97, 0.19);
     s.lineTo(halfL, frontH);
@@ -502,13 +561,19 @@ export function createProceduralCar3D(
         ? carbonMat
         : paintMat;
 
+  const isSuv = spec.archetype === 'G_WAGON_SUV';
+  const isTruck = spec.archetype === 'PICKUP_TRUCK';
+  const isBeetle = spec.archetype === 'VW_BEETLE';
+  const isPolice = spec.archetype === 'POLICE_R35';
+  const bodyLift = isSuv || isTruck ? 0.24 : 0;
+
   if (tuning.hoodStyle === 'CLEAR_ENGINE') {
     // Detailed visible red engine valve cover + 4 intake runners under clear hood window!
     const engineBlock = new THREE.Mesh(
       new THREE.BoxGeometry(bodyWidth * 0.44, 0.12, L * 0.22),
       rollCageMat
     );
-    engineBlock.position.set(0, 0.6 + stanceDrop, L * 0.29);
+    engineBlock.position.set(0, 0.6 + bodyLift + stanceDrop, L * 0.29);
     bodyGroup.add(engineBlock);
     [-0.12, -0.04, 0.04, 0.12].forEach((rx) => {
       const runner = new THREE.Mesh(
@@ -516,14 +581,14 @@ export function createProceduralCar3D(
         chromeMat
       );
       runner.rotation.x = Math.PI / 2;
-      runner.position.set(rx, 0.67 + stanceDrop, L * 0.29);
+      runner.position.set(rx, 0.67 + bodyLift + stanceDrop, L * 0.29);
       bodyGroup.add(runner);
     });
     const clearHood = new THREE.Mesh(
       new THREE.BoxGeometry(bodyWidth * 0.64, 0.025, L * 0.3),
       glassMat
     );
-    clearHood.position.set(0, 0.67 + stanceDrop, L * 0.29);
+    clearHood.position.set(0, 0.67 + bodyLift + stanceDrop, L * 0.29);
     clearHood.rotation.x = 0.09;
     bodyGroup.add(clearHood);
   } else {
@@ -531,7 +596,7 @@ export function createProceduralCar3D(
       new THREE.BoxGeometry(bodyWidth * 0.48, 0.045, L * 0.29),
       hoodMat
     );
-    hoodBulge.position.set(0, 0.64 + stanceDrop, L * 0.28);
+    hoodBulge.position.set(0, 0.64 + bodyLift + stanceDrop, L * 0.28);
     hoodBulge.rotation.x = 0.09;
     bodyGroup.add(hoodBulge);
 
@@ -540,7 +605,7 @@ export function createProceduralCar3D(
         new THREE.BoxGeometry(bodyWidth * 0.74, 0.03, L * 0.34),
         hoodMat
       );
-      hoodSkin.position.set(0, 0.625 + stanceDrop, L * 0.3);
+      hoodSkin.position.set(0, 0.625 + bodyLift + stanceDrop, L * 0.3);
       hoodSkin.rotation.x = 0.11;
       bodyGroup.add(hoodSkin);
     }
@@ -551,7 +616,7 @@ export function createProceduralCar3D(
           new THREE.BoxGeometry(0.2, 0.035, 0.22),
           darkTrimMat
         );
-        louver.position.set(vx, 0.655 + stanceDrop, L * 0.31);
+        louver.position.set(vx, 0.655 + bodyLift + stanceDrop, L * 0.31);
         louver.rotation.x = 0.2;
         bodyGroup.add(louver);
       });
@@ -560,7 +625,7 @@ export function createProceduralCar3D(
         new THREE.BoxGeometry(bodyWidth * 0.32, 0.09, L * 0.17),
         carbonMat
       );
-      scoop.position.set(0, 0.695 + stanceDrop, L * 0.27);
+      scoop.position.set(0, 0.695 + bodyLift + stanceDrop, L * 0.27);
       scoop.rotation.x = 0.06;
       bodyGroup.add(scoop);
 
@@ -568,7 +633,7 @@ export function createProceduralCar3D(
         new THREE.BoxGeometry(bodyWidth * 0.26, 0.055, 0.03),
         darkTrimMat
       );
-      scoopMouth.position.set(0, 0.7 + stanceDrop, L * 0.355);
+      scoopMouth.position.set(0, 0.7 + bodyLift + stanceDrop, L * 0.355);
       bodyGroup.add(scoopMouth);
     }
   }
@@ -584,12 +649,50 @@ export function createProceduralCar3D(
   ].includes(spec.archetype);
   const isHatch = spec.archetype === 'CIVIC_TYPE_R';
 
-  const cabinFrontZ = isMidEngine ? L * 0.25 : isHatch ? L * 0.21 : L * 0.18;
-  const cabinFrontTopZ = isMidEngine ? L * 0.05 : isHatch ? L * 0.04 : L * 0.02;
-  const cabinRearTopZ = isMidEngine ? -L * 0.18 : isHatch ? -L * 0.31 : -L * 0.21;
-  const cabinRearZ = isMidEngine ? -L * 0.38 : isHatch ? -L * 0.44 : -L * 0.37;
-  const cabinHeight = spec.category === 'HYPERCAR' ? 0.36 : isHatch ? 0.44 : 0.42;
-  const cabinBaseY = 0.7 + stanceDrop;
+  const cabinFrontZ = isMidEngine
+    ? L * 0.25
+    : isSuv || isTruck
+      ? L * 0.24
+      : isHatch || isBeetle
+        ? L * 0.21
+        : L * 0.18;
+  const cabinFrontTopZ = isSuv
+    ? L * 0.14
+    : isTruck
+      ? L * 0.14
+      : isMidEngine
+        ? L * 0.05
+        : isHatch
+          ? L * 0.04
+          : L * 0.02;
+  const cabinRearTopZ = isSuv
+    ? -L * 0.42
+    : isTruck
+      ? -L * 0.14
+      : isMidEngine
+        ? -L * 0.18
+        : isHatch
+          ? -L * 0.31
+          : -L * 0.21;
+  const cabinRearZ = isSuv
+    ? -L * 0.47
+    : isTruck
+      ? -L * 0.18
+      : isMidEngine
+        ? -L * 0.38
+        : isHatch
+          ? -L * 0.44
+          : -L * 0.37;
+  const cabinHeight = isSuv || isTruck
+    ? 0.62
+    : isBeetle
+      ? 0.56
+      : spec.category === 'HYPERCAR'
+        ? 0.36
+        : isHatch
+          ? 0.44
+          : 0.42;
+  const cabinBaseY = (isSuv || isTruck ? 0.94 : 0.7) + stanceDrop;
 
   // Interior cockpit tub + racing bucket seats + steering wheel (visible through glass!)
   const interiorGroup = new THREE.Group();
@@ -701,6 +804,72 @@ export function createProceduralCar3D(
     bodyGroup.add(rScoop);
   }
 
+  // Special Vehicle Class Attachments (Police Lightbar, G-Wagon Spare Wheel, Pickup Bed & Roll Bar)
+  let policeRedLight: THREE.MeshStandardMaterial | null = null;
+  let policeBlueLight: THREE.MeshStandardMaterial | null = null;
+  if (isPolice) {
+    const barZ = (cabinFrontTopZ + cabinRearTopZ) * 0.5 + 0.06;
+    const barY = cabinBaseY + cabinHeight + 0.075;
+    const barBase = new THREE.Mesh(new THREE.BoxGeometry(bodyWidth * 0.6, 0.045, 0.22), darkTrimMat);
+    barBase.position.set(0, barY, barZ);
+    bodyGroup.add(barBase);
+
+    policeRedLight = new THREE.MeshStandardMaterial({
+      color: 0xef4444,
+      emissive: 0xef4444,
+      emissiveIntensity: 2.2,
+    });
+    policeBlueLight = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 2.2,
+    });
+    const redPod = new THREE.Mesh(new THREE.BoxGeometry(bodyWidth * 0.26, 0.075, 0.2), policeRedLight);
+    redPod.position.set(-bodyWidth * 0.16, barY + 0.045, barZ);
+    bodyGroup.add(redPod);
+
+    const bluePod = new THREE.Mesh(new THREE.BoxGeometry(bodyWidth * 0.26, 0.075, 0.2), policeBlueLight);
+    bluePod.position.set(bodyWidth * 0.16, barY + 0.045, barZ);
+    bodyGroup.add(bluePod);
+  }
+
+  if (isSuv) {
+    // G-Class Rear Door Spare Tire + Roof Expedition Rack
+    const spareTire = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.36, 0.36, 0.24, 20),
+      darkTrimMat
+    );
+    spareTire.rotation.x = Math.PI / 2;
+    spareTire.position.set(0, 0.85 + stanceDrop, -L * 0.53);
+    spareTire.castShadow = true;
+    bodyGroup.add(spareTire);
+
+    const spareCover = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.28, 0.28, 0.26, 18),
+      paintMat
+    );
+    spareCover.rotation.x = Math.PI / 2;
+    spareCover.position.set(0, 0.85 + stanceDrop, -L * 0.54);
+    bodyGroup.add(spareCover);
+  }
+
+  if (isTruck) {
+    // Open Cargo Bed Liner + Black Sport Roll Bar behind cab
+    const bedLiner = new THREE.Mesh(
+      new THREE.BoxGeometry(bodyWidth * 0.84, 0.05, L * 0.32),
+      darkTrimMat
+    );
+    bedLiner.position.set(0, 0.88 + stanceDrop, -L * 0.33);
+    bodyGroup.add(bedLiner);
+
+    const rollHoops = new THREE.Mesh(
+      new THREE.BoxGeometry(bodyWidth * 0.82, 0.38, 0.12),
+      darkTrimMat
+    );
+    rollHoops.position.set(0, 1.08 + stanceDrop, -L * 0.19);
+    bodyGroup.add(rollHoops);
+  }
+
   // Side Mirrors on sculpted stalks (red mirror caps for Type R Champion!)
   const mirrorMat = tuning.livery === 'TYPE_R_CHAMPION' ? rollCageMat : paintMat;
   [-1, 1].forEach((side) => {
@@ -802,6 +971,7 @@ export function createProceduralCar3D(
   });
 
   // 5. Front Aero Bumper, Grille & Canards
+  const yBump = isSuv || isTruck ? 0.15 : 0;
   const splitterScale =
     tuning.frontAero === 'TIME_ATTACK' ? 1.18 : tuning.frontAero === 'LIP_SPLITTER' ? 1.09 : 1.02;
   const splitterDepth = tuning.frontAero === 'TIME_ATTACK' ? 0.42 : 0.32;
@@ -809,7 +979,7 @@ export function createProceduralCar3D(
     new THREE.BoxGeometry(bodyWidth * splitterScale * (isWidebody ? 1.08 : 1.0), 0.055, splitterDepth),
     carbonMat
   );
-  frontSplitter.position.set(0, 0.16 + stanceDrop, L * 0.49);
+  frontSplitter.position.set(0, 0.16 + yBump + stanceDrop, L * 0.49);
   frontSplitter.castShadow = true;
   bodyGroup.add(frontSplitter);
 
@@ -817,7 +987,7 @@ export function createProceduralCar3D(
     // Metallic splitter support struts
     [-bodyWidth * 0.22, bodyWidth * 0.22].forEach((rx) => {
       const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.16, 8), chromeMat);
-      rod.position.set(rx, 0.24 + stanceDrop, L * 0.54);
+      rod.position.set(rx, 0.24 + yBump + stanceDrop, L * 0.54);
       rod.rotation.x = -0.25;
       bodyGroup.add(rod);
     });
@@ -827,7 +997,7 @@ export function createProceduralCar3D(
     // Front bumper dive-plane canards
     [-1, 1].forEach((side) => {
       const canard = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.03, 0.24), carbonMat);
-      canard.position.set(side * (bodyWidth * 0.55), 0.28 + stanceDrop, L * 0.46);
+      canard.position.set(side * (bodyWidth * 0.55), 0.28 + yBump + stanceDrop, L * 0.46);
       canard.rotation.z = side * 0.22;
       bodyGroup.add(canard);
     });
@@ -835,38 +1005,39 @@ export function createProceduralCar3D(
 
   // Front Recessed Intercooler Grille
   const grilleW = spec.archetype === 'BUGATTI_CHIRON' ? bodyWidth * 0.34 : bodyWidth * 0.6;
-  const grille = new THREE.Mesh(new THREE.BoxGeometry(grilleW, 0.18, 0.08), darkTrimMat);
-  grille.position.set(0, 0.27 + stanceDrop, L * 0.505);
+  const grille = new THREE.Mesh(new THREE.BoxGeometry(grilleW, isSuv || isTruck ? 0.28 : 0.18, 0.08), darkTrimMat);
+  grille.position.set(0, 0.27 + (isSuv || isTruck ? 0.26 : 0) + stanceDrop, L * 0.505);
   bodyGroup.add(grille);
 
   // Side Skirts + Widebody Fender Overfenders + Dark Wheel Wells
   const skirtDepth = isWidebody ? 0.13 : 0.07;
   const frontAxleZ = L * 0.31;
   const rearAxleZ = -L * 0.31;
+  const wellR = isSuv || isTruck ? 0.46 : 0.39;
 
   [-1, 1].forEach((side) => {
     const skirt = new THREE.Mesh(new THREE.BoxGeometry(skirtDepth, 0.085, L * 0.56), carbonMat);
-    skirt.position.set(side * (bodyWidth * 0.51 + skirtDepth * 0.35), 0.17 + stanceDrop, 0);
+    skirt.position.set(side * (bodyWidth * 0.51 + skirtDepth * 0.35), 0.17 + yBump + stanceDrop, 0);
     skirt.castShadow = true;
     bodyGroup.add(skirt);
 
     [frontAxleZ, rearAxleZ].forEach((az) => {
       // Dark recessed inner wheel well
       const well = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.39, 0.39, 0.28, 16, 1, false, -Math.PI * 0.5, Math.PI),
+        new THREE.CylinderGeometry(wellR, wellR, 0.28, 16, 1, false, -Math.PI * 0.5, Math.PI),
         darkTrimMat
       );
       well.rotation.z = Math.PI / 2;
-      well.position.set(side * (bodyWidth * 0.41), 0.34 + stanceDrop, az);
+      well.position.set(side * (bodyWidth * 0.41), wellR - 0.04 + stanceDrop, az);
       bodyGroup.add(well);
 
       if (isWidebody) {
         const arch = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.43, 0.43, 0.14, 18, 1, false, -Math.PI * 0.5, Math.PI),
+          new THREE.CylinderGeometry(wellR + 0.04, wellR + 0.04, 0.14, 18, 1, false, -Math.PI * 0.5, Math.PI),
           paintMat
         );
         arch.rotation.z = Math.PI / 2;
-        arch.position.set(side * (bodyWidth * 0.52), 0.33 + stanceDrop, az);
+        arch.position.set(side * (bodyWidth * 0.52), wellR - 0.05 + stanceDrop, az);
         arch.castShadow = true;
         bodyGroup.add(arch);
       }
@@ -878,41 +1049,42 @@ export function createProceduralCar3D(
     new THREE.BoxGeometry(bodyWidth * 0.92, 0.34, 0.06),
     darkTrimMat
   );
-  rearFascia.position.set(0, 0.42 + stanceDrop, -L * 0.505);
+  rearFascia.position.set(0, 0.42 + yBump + stanceDrop, -L * 0.505);
   bodyGroup.add(rearFascia);
 
   const rearDiffuser = new THREE.Mesh(
     new THREE.BoxGeometry(bodyWidth * 0.92, 0.14, 0.26),
     carbonMat
   );
-  rearDiffuser.position.set(0, 0.18 + stanceDrop, -L * 0.5);
+  rearDiffuser.position.set(0, 0.18 + yBump + stanceDrop, -L * 0.5);
   bodyGroup.add(rearDiffuser);
 
   // 4 Vertical Diffuser Strakes
   [-0.3, -0.1, 0.1, 0.3].forEach((frac) => {
     const fin = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.13, 0.22), carbonMat);
-    fin.position.set(bodyWidth * frac, 0.17 + stanceDrop, -L * 0.52);
+    fin.position.set(bodyWidth * frac, 0.17 + yBump + stanceDrop, -L * 0.52);
     bodyGroup.add(fin);
   });
 
   // 6. Multi-Element Headlights & Taillights
+  const lightY = isSuv || isTruck ? 0.68 : 0.43;
   [-1, 1].forEach((side) => {
     const hx = side * bodyWidth * 0.35;
     // Recessed housing
     const housing = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.11, 0.08), darkTrimMat);
-    housing.position.set(hx, 0.43 + stanceDrop, L * 0.49);
+    housing.position.set(hx, lightY + stanceDrop, L * 0.49);
     bodyGroup.add(housing);
 
     // Dual projector orbs inside housing
     [-0.07, 0.07].forEach((ox) => {
       const orb = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 10), headlightMat);
-      orb.position.set(hx + ox, 0.43 + stanceDrop, L * 0.525);
+      orb.position.set(hx + ox, lightY + stanceDrop, L * 0.525);
       bodyGroup.add(orb);
     });
 
     // Sharp DRL LED brow
     const drl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.02, 0.03), headlightMat);
-    drl.position.set(hx, 0.48 + stanceDrop, L * 0.52);
+    drl.position.set(hx, lightY + 0.05 + stanceDrop, L * 0.52);
     bodyGroup.add(drl);
 
     // Signature Taillights
@@ -941,7 +1113,7 @@ export function createProceduralCar3D(
       bodyGroup.add(yArm);
     } else {
       const tail = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.07, 0.04), taillightMat);
-      tail.position.set(side * bodyWidth * 0.31, 0.54 + stanceDrop, -L * 0.525);
+      tail.position.set(side * bodyWidth * 0.31, (isSuv || isTruck ? 0.72 : 0.54) + stanceDrop, -L * 0.525);
       bodyGroup.add(tail);
     }
   });
@@ -972,13 +1144,13 @@ export function createProceduralCar3D(
       isCenterRedTip ? rollCageMat : exhaustMat
     );
     pipe.rotation.x = Math.PI / 2;
-    pipe.position.set(ex, 0.22 + stanceDrop, -L * 0.525);
+    pipe.position.set(ex, 0.22 + yBump + stanceDrop, -L * 0.525);
     bodyGroup.add(pipe);
 
     if (idx < 2 || (tuning.exhaust !== 'QUAD_TITANIUM' && tuning.exhaust !== 'CENTER_TRIPLE') || (tuning.exhaust === 'CENTER_TRIPLE' && idx !== 1) || idx === 0 || idx === 3) {
       const flame = new THREE.Mesh(new THREE.ConeGeometry(0.072, 0.6, 10), flameMat);
       flame.rotation.x = -Math.PI / 2;
-      flame.position.set(ex, 0.22 + stanceDrop, -L * 0.59 - 0.26);
+      flame.position.set(ex, 0.22 + yBump + stanceDrop, -L * 0.59 - 0.26);
       flame.visible = false;
       flame.userData.noExport = true;
       bodyGroup.add(flame);
@@ -988,7 +1160,7 @@ export function createProceduralCar3D(
 
   // 8. Selectable Rear Spoiler (6 styles!)
   if (tuning.spoiler !== 'NONE') {
-    const rearDeckY = 0.7 + stanceDrop;
+    const rearDeckY = (isSuv || isTruck ? 0.94 : 0.7) + stanceDrop;
     const wingZ = -L * 0.45;
     if (tuning.spoiler === 'DUCKTAIL') {
       const duck = new THREE.Mesh(
@@ -1071,8 +1243,8 @@ export function createProceduralCar3D(
   }
 
   // 10. Articulated 4 Wheels with Rounded Sidewalls, Rim Design & Stance Camber
-  const wheelRadius = 0.34;
-  const wheelWidth = isWidebody ? 0.3 : 0.255;
+  const wheelRadius = isSuv || isTruck ? 0.41 : 0.34;
+  const wheelWidth = isSuv || isTruck ? 0.31 : isWidebody ? 0.3 : 0.255;
   const rimHex = RIM_OPTIONS.find((r) => r.id === tuning.rimStyle)?.hex || '#e2e8f0';
   const trackHalfW = W * 0.5 - wheelWidth * 0.3 + (isWidebody ? 0.045 : 0);
 
@@ -1093,6 +1265,7 @@ export function createProceduralCar3D(
   root.add(rr.steerGroup);
 
   const wheelSpinners = [fl.spinGroup, fr.spinGroup, rl.spinGroup, rr.spinGroup];
+  let policeFlashPhase = 0;
 
   const update = (
     speedMs: number,
@@ -1126,6 +1299,13 @@ export function createProceduralCar3D(
 
     taillightMat.emissiveIntensity = braking ? 4.8 : 2.1;
 
+    if (policeRedLight && policeBlueLight) {
+      policeFlashPhase += dt * 10;
+      const alt = Math.sin(policeFlashPhase) > 0;
+      policeRedLight.emissiveIntensity = alt ? 3.5 : 0.4;
+      policeBlueLight.emissiveIntensity = alt ? 0.4 : 3.5;
+    }
+
     for (const flame of nitroFlames) {
       flame.visible = nitroOn;
       if (nitroOn) {
@@ -1158,7 +1338,7 @@ export function createProceduralCar3D(
     nitroFlames,
     brakeGlowMats: [taillightMat],
     underglowLight,
-    hoodCamOffset: new THREE.Vector3(0, 1.24 + stanceDrop, L * 0.08),
+    hoodCamOffset: new THREE.Vector3(0, (isSuv || isTruck ? 1.62 : 1.24) + stanceDrop, L * 0.08),
     rearTrackHalfW: trackHalfW,
     rearAxleZ,
     update,

@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  MapPin,
   Coffee,
   UtensilsCrossed,
   Compass,
@@ -16,11 +15,20 @@ import {
   CheckCircle2,
   Building2,
   TowerControl,
+  Car,
+  Home,
+  PartyPopper,
+  Fish,
+  Drumstick,
 } from 'lucide-react';
 import { BEIKA_LOCATIONS } from '../data/mapData';
 import { GameScreen } from '../types';
 import { conanAudio } from '../audio/conanSoundEngine';
 import { conanVoice } from '../audio/voiceEngine';
+import {
+  FestivalGamesModal,
+  FestivalStallGameId,
+} from './FestivalGamesModal';
 
 interface MenuItem {
   id: string;
@@ -119,14 +127,100 @@ const SUSHI_MENU: MenuItem[] = [
   },
 ];
 
+const FESTIVAL_MENU: MenuItem[] = [
+  {
+    id: 'FEST_TAKOYAKI',
+    name: 'Takoyaki Bạch Tuộc Nóng Hổi',
+    subtitle: 'Quầy Nướng Lễ Hội Beika Matsuri',
+    description: '6 viên bánh bạch tuộc nướng giòn bên ngoài, mềm béo bên trong phủ sốt Nhật, mayonnaise và cá bào nhảy múa.',
+    price: 15,
+    energyRestore: 28,
+    reactionLine: 'Takoyaki nóng hổi ngon quá! Hèn gì Genta ăn một lúc hai hộp liền!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'FEST_KAKIGORI',
+    name: 'Đá Bào Kakigori Dâu Tây & Matcha',
+    subtitle: 'Quầy Giải Nhiệt Mùa Hè',
+    description: 'Đá bào mịn như tuyết rưới siro dâu Nhật ngọt mát kèm sữa đặc thơm ngậy.',
+    price: 10,
+    energyRestore: 20,
+    reactionLine: 'Mát lạnh cả người! Ngồi dưới đèn lồng lễ hội ăn đá bào đúng là hết sẩy!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'FEST_OKONOMIYAKI',
+    name: 'Bánh Xèo Nhật Okonomiyaki',
+    subtitle: 'Đặc sản Hội Chợ Đêm',
+    description: 'Bánh xèo bắp cải thịt heo áp chảo đậm đà chuẩn vị Osaka của Hattori Heiji.',
+    price: 20,
+    energyRestore: 34,
+    reactionLine: 'Hương vị Okonomiyaki này khiến mình nhớ tới cậu bạn Heiji ở Osaka ghê!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'FEST_APPLE_FREE',
+    name: 'Táo Kẹo Ringo Ame & Trà Lạnh',
+    subtitle: 'Quà Lễ Hội Miễn Phí Đội Thám Tử Nhí',
+    description: 'Táo giòn phủ caramel đỏ óng ánh lễ hội kèm ly trà lúa mạch mát lạnh.',
+    price: 0,
+    energyRestore: 16,
+    reactionLine: 'Kẹo táo giòn rụm ngọt thanh! Bọn trẻ Đội Thám Tử Nhí chắc thích mê luôn!',
+    speaker: 'CONAN',
+  },
+];
+
+const JOLLIBEE_MENU: MenuItem[] = [
+  {
+    id: 'JB_CHICKENJOY',
+    name: 'Combo Gà Giòn Vui Vẻ Chickenjoy (2 Miếng)',
+    subtitle: 'Món bán chạy nhất tại Jollibee Beika',
+    description: '2 miếng gà rán da giòn rụm mọng nước chấm sốt gravy đậm đà kèm khoai tây chiên giòn và Pepsi mát lạnh.',
+    price: 25,
+    energyRestore: 36,
+    reactionLine: 'Gà rán Chickenjoy giòn rụm chấm sốt tiêu ngon tuyệt đỉnh luôn!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'JB_SPAGHETTI',
+    name: 'Mỳ Ý Bò Băm Phô Mai Jolly Spaghetti',
+    subtitle: 'Sốt cà chua ngọt dịu & xúc xích',
+    description: 'Sợi mỳ Ý phủ đầy sốt thịt băm đậm vị, xúc xích thái lát và phô mai bào béo ngậy.',
+    price: 20,
+    energyRestore: 28,
+    reactionLine: 'Mỳ Ý Jollibee nhiều phô mai quá! Ăn xong đĩa này tràn đầy năng lượng phá án!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'JB_BURGER',
+    name: 'Burger Gà Giòn Cay & Khoai Tây Lắc',
+    subtitle: 'Kèm xà lách giòn & phô mai',
+    description: 'Bánh burger kẹp phi-lê gà chiên giòn cay nhẹ, sốt mayo thơm béo cùng khoai tây lắc phô mai.',
+    price: 18,
+    energyRestore: 25,
+    reactionLine: 'Burger gà giòn cay vừa miệng thật! Rất hợp cho buổi tuần tra phố Beika!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'JB_SUNDAE_FREE',
+    name: 'Kem Tươi Vani & Trà Đào Mát Lạnh',
+    subtitle: 'Phần quà miễn phí từ Chú Ong Jollibee',
+    description: 'Ly kem tươi vani mát lạnh kèm trà đào thanh mát giúp hạ nhiệt tức thì.',
+    price: 0,
+    energyRestore: 15,
+    reactionLine: 'Kem mát lạnh ngon quá! Cảm ơn chú ong Jollibee nhiều ạ!',
+    speaker: 'CONAN',
+  },
+];
+
 interface CityLocationViewProps {
   locationId: string;
   conanCoins: number;
   energy: number;
   onEatMeal: (cost: number, energyGain: number, dishName: string) => boolean;
+  onEarnCoins?: (coinsGain: number) => void;
   onNavigateScreen: (screen: GameScreen) => void;
-  onTravelToLocation: (locId: string) => void;
-  onOpenMap: () => void;
+  onReturnToWorld: () => void;
   onOpenShop: () => void;
   onOpenForensics: () => void;
   onOpenCharacters: () => void;
@@ -137,9 +231,9 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
   conanCoins,
   energy,
   onEatMeal,
+  onEarnCoins,
   onNavigateScreen,
-  onTravelToLocation,
-  onOpenMap,
+  onReturnToWorld,
   onOpenShop,
   onOpenForensics,
   onOpenCharacters,
@@ -147,12 +241,25 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
   const [lastOrderBanner, setLastOrderBanner] = useState<string | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
   const [mealsCount, setMealsCount] = useState<number>(0);
+  const [omikujiDrawn, setOmikujiDrawn] = useState<boolean>(false);
+  const [activeFestivalGame, setActiveFestivalGame] =
+    useState<FestivalStallGameId | null>(null);
 
   const location = BEIKA_LOCATIONS.find((l) => l.id === locationId) || BEIKA_LOCATIONS[0];
   const isPoirot = location.id === 'LOC_POIROT';
   const isSushi = location.id === 'LOC_SUSHI_IROHA';
-  const isDiningSpot = isPoirot || isSushi;
-  const menuItems = isPoirot ? POIROT_MENU : isSushi ? SUSHI_MENU : [];
+  const isFestival = location.id === 'LOC_FESTIVAL';
+  const isJollibee = location.id === 'LOC_JOLLIBEE';
+  const isDiningSpot = isPoirot || isSushi || isFestival || isJollibee;
+  const menuItems = isPoirot
+    ? POIROT_MENU
+    : isSushi
+      ? SUSHI_MENU
+      : isFestival
+        ? FESTIVAL_MENU
+        : isJollibee
+          ? JOLLIBEE_MENU
+          : [];
 
   const handleOrderDish = (item: MenuItem) => {
     setOrderError(null);
@@ -189,9 +296,40 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
   const renderLocationIcon = () => {
     if (isPoirot) return <Coffee className="w-6 h-6 text-amber-400" />;
     if (isSushi) return <UtensilsCrossed className="w-6 h-6 text-red-400" />;
+    if (isFestival) return <PartyPopper className="w-6 h-6 text-rose-400" />;
+    if (isJollibee) return <Drumstick className="w-6 h-6 text-yellow-400" />;
     if (location.id === 'LOC_AGASA_LAB') return <FlaskConical className="w-6 h-6 text-purple-400" />;
     if (location.id === 'LOC_TOKYO_TOWER') return <TowerControl className="w-6 h-6 text-cyan-400" />;
+    if (location.id === 'LOC_KUDO_MANSION') return <Home className="w-6 h-6 text-sky-400" />;
     return <Building2 className="w-6 h-6 text-blue-400" />;
+  };
+
+  const handleFestivalGameReward = (
+    coinsGain: number,
+    energyGain: number,
+    label: string
+  ) => {
+    if (coinsGain > 0) onEarnCoins?.(coinsGain);
+    if (energyGain > 0) onEatMeal(0, energyGain, label);
+    setLastOrderBanner(
+      `${label}: Nhận thưởng +${coinsGain} Xu Conan & +${energyGain}% Thể lực!`
+    );
+  };
+
+  const handleDrawOmikuji = () => {
+    setOrderError(null);
+    if (omikujiDrawn) {
+      setOrderError('Bạn đã rút quẻ may mắn Omikuji trong lượt ghé lễ hội này rồi!');
+      return;
+    }
+    setOmikujiDrawn(true);
+    onEarnCoins?.(20);
+    onEatMeal(0, 15, 'Quẻ May Mắn Omikuji');
+    conanAudio.playEpiphany();
+    conanVoice.speak('CONAN', 'Quẻ Đại Cát! Sự thật luôn chỉ có một!');
+    setLastOrderBanner(
+      'Rút được quẻ ĐẠI CÁT ("Trí tuệ sắc bén · Vạn sự hanh thông"): +20 Xu Conan & +15% Thể lực!'
+    );
   };
 
   return (
@@ -219,11 +357,11 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
-                onClick={onOpenMap}
-                className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition-all cursor-pointer active:scale-95 whitespace-nowrap"
+                onClick={onReturnToWorld}
+                className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all cursor-pointer active:scale-95 whitespace-nowrap"
               >
                 <Navigation className="w-4 h-4 shrink-0" />
-                <span>Mở Bản Đồ Beika</span>
+                <span>Ra Thế Giới Mở Beika</span>
               </button>
 
               <button
@@ -290,34 +428,39 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
               <div className="flex items-center gap-2.5">
                 {isPoirot ? (
                   <Coffee className="w-5 h-5 text-amber-400" />
+                ) : isFestival ? (
+                  <PartyPopper className="w-5 h-5 text-rose-400" />
+                ) : isJollibee ? (
+                  <Drumstick className="w-5 h-5 text-yellow-400" />
                 ) : (
                   <UtensilsCrossed className="w-5 h-5 text-red-400" />
                 )}
                 <div>
                   <h2 className="text-base sm:text-lg font-bold text-white">
-                    {isPoirot ? 'Thực Đơn Quán Cafe Poirot' : 'Thực Đơn Quán Sushi Beika Iroha'}
+                    {isPoirot
+                      ? 'Thực Đơn Quán Cafe Poirot'
+                      : isFestival
+                        ? 'Gian Hàng Ẩm Thực & Trò Chơi Lễ Hội Matsuri'
+                        : isJollibee
+                          ? 'Thực Đơn Jollibee Chickenjoy Phố Beika'
+                          : 'Thực Đơn Quán Sushi Beika Iroha'}
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Chọn món ăn và đồ uống để hồi phục thể lực tinh thần trước khi phá án
+                    {isFestival
+                      ? 'Thưởng thức món ăn lễ hội Nhật Bản, vớt cá vàng và rút quẻ may mắn Omikuji'
+                      : isJollibee
+                        ? 'Gà rán Chickenjoy giòn rụm, mỳ Ý Jolly Spaghetti và kem mát lạnh phục hồi thể lực'
+                        : 'Chọn món ăn và đồ uống để hồi phục thể lực tinh thần trước khi phá án'}
                   </p>
                 </div>
               </div>
 
               <button
-                onClick={() => onTravelToLocation(isPoirot ? 'LOC_SUSHI_IROHA' : 'LOC_POIROT')}
-                className="self-start sm:self-auto flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-amber-300 cursor-pointer whitespace-nowrap"
+                onClick={onReturnToWorld}
+                className="self-start sm:self-auto flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-900/60 hover:bg-emerald-800/80 border border-emerald-500/40 text-xs font-semibold text-emerald-200 cursor-pointer whitespace-nowrap"
               >
-                {isPoirot ? (
-                  <>
-                    <UtensilsCrossed className="w-3.5 h-3.5" />
-                    <span>Sang Quán Sushi Kế Bên</span>
-                  </>
-                ) : (
-                  <>
-                    <Coffee className="w-3.5 h-3.5" />
-                    <span>Xuống Quán Cafe Poirot</span>
-                  </>
-                )}
+                <Car className="w-3.5 h-3.5" />
+                <span>Ra Phố Lái Xe / Đi Bộ</span>
               </button>
             </div>
 
@@ -377,6 +520,88 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
                 );
               })}
             </div>
+
+            {isFestival && (
+              <div className="space-y-3 pt-3 border-t border-slate-800">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-white">
+                    Chơi Game Trực Tiếp Trên Từng Sạp Lễ Hội
+                  </h3>
+                  <span className="text-xs text-slate-400">
+                    4 sạp tương tác · Tự điều khiển kiếm Xu & Thể lực
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <button
+                    onClick={() => setActiveFestivalGame('GOLDFISH')}
+                    className="p-3.5 bg-amber-950/35 hover:bg-amber-900/45 border border-amber-500/45 rounded-xl text-left transition-colors cursor-pointer space-y-1.5"
+                  >
+                    <Fish className="w-4 h-4 text-amber-400" />
+                    <div className="text-xs font-bold text-white">Sạp Tự Vớt Cá Vàng</div>
+                    <p className="text-[11px] text-slate-300">
+                      Tự điều khiển vợt giấy vớt cá trong bể nước.
+                    </p>
+                  </button>
+
+                  <button
+                    onClick={() => setActiveFestivalGame('TAKOYAKI')}
+                    className="p-3.5 bg-rose-950/35 hover:bg-rose-900/45 border border-rose-500/45 rounded-xl text-left transition-colors cursor-pointer space-y-1.5"
+                  >
+                    <UtensilsCrossed className="w-4 h-4 text-rose-400" />
+                    <div className="text-xs font-bold text-white">Sạp Nướng Takoyaki</div>
+                    <p className="text-[11px] text-slate-300">
+                      Canh độ chín vàng giòn để lật bánh trên chảo gang.
+                    </p>
+                  </button>
+
+                  <button
+                    onClick={() => setActiveFestivalGame('KAKIGORI')}
+                    className="p-3.5 bg-cyan-950/35 hover:bg-cyan-900/45 border border-cyan-500/45 rounded-xl text-left transition-colors cursor-pointer space-y-1.5"
+                  >
+                    <PartyPopper className="w-4 h-4 text-cyan-400" />
+                    <div className="text-xs font-bold text-white">Sạp Đá Bào Kakigori</div>
+                    <p className="text-[11px] text-slate-300">
+                      Quay máy bào đá tuyết và rưới siro đúng đơn khách.
+                    </p>
+                  </button>
+
+                  <button
+                    onClick={() => setActiveFestivalGame('WANAGE')}
+                    className="p-3.5 bg-violet-950/35 hover:bg-violet-900/45 border border-violet-500/45 rounded-xl text-left transition-colors cursor-pointer space-y-1.5"
+                  >
+                    <Sparkles className="w-4 h-4 text-violet-400" />
+                    <div className="text-xs font-bold text-white">Sạp Mặt Nạ & Ném Vòng</div>
+                    <p className="text-[11px] text-slate-300">
+                      Căn hướng & nạp lực ném vòng tre trúng quà lễ hội.
+                    </p>
+                  </button>
+                </div>
+
+                <div className="p-4 bg-slate-950/85 border border-amber-500/40 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
+                      <PartyPopper className="w-4 h-4 text-rose-400" />
+                      <span>Rút Quẻ May Mắn Omikuji & Pháo Hoa</span>
+                    </h3>
+                    <p className="text-xs text-slate-300 mt-0.5">
+                      Rút quẻ đầu mùa lễ hội tại Đền Matsuri (+20 Xu · +15% Thể lực).
+                    </p>
+                  </div>
+                  <button
+                    onClick={handleDrawOmikuji}
+                    disabled={omikujiDrawn}
+                    className={`px-3.5 py-2 rounded-lg text-xs font-bold cursor-pointer active:scale-95 whitespace-nowrap shrink-0 ${
+                      !omikujiDrawn
+                        ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                        : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                    }`}
+                  >
+                    {!omikujiDrawn ? 'Rút Quẻ Omikuji Ngay' : 'Đã Rút Quẻ Đại Cát'}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -386,6 +611,13 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
             <h2 className="text-sm sm:text-base font-bold text-white">
               Hoạt Động Tại {location.name}
             </h2>
+
+            {lastOrderBanner && (
+              <div className="flex items-center gap-2.5 p-3 bg-emerald-950/50 border border-emerald-500/40 rounded-xl text-xs text-emerald-200 font-medium">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>{lastOrderBanner}</span>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {(location.id === 'LOC_MORI_AGENCY' || location.id === 'LOC_POLICE_HQ') && (
@@ -453,7 +685,7 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
                 </>
               )}
 
-              {location.id === 'LOC_TOKYO_TOWER' && (
+              {(location.id === 'LOC_TOKYO_TOWER' || location.id === 'LOC_BEIKA_SHRINE' || location.id === 'LOC_TOKYO_BAY_PIER') && (
                 <button
                   onClick={() => onNavigateScreen('CRIME_SCENE')}
                   className="p-4 bg-slate-950 hover:bg-slate-800/80 border border-slate-800 hover:border-cyan-500/50 rounded-xl text-left transition-all cursor-pointer space-y-1.5"
@@ -466,58 +698,101 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
                 </button>
               )}
 
-              {/* Quick travel cards to Café Poirot & Quán Sushi from any city location */}
-              <button
-                onClick={() => onTravelToLocation('LOC_POIROT')}
-                className="p-4 bg-slate-950 hover:bg-slate-800/80 border border-slate-800 hover:border-amber-500/50 rounded-xl text-left transition-all cursor-pointer space-y-1.5"
-              >
-                <Coffee className="w-5 h-5 text-amber-400" />
-                <div className="text-sm font-bold text-white">Ghé Quán Cafe Poirot</div>
-                <p className="text-xs text-slate-400">
-                  Ăn bánh sandwich của Amuro và uống cà phê hồi thể lực.
-                </p>
-              </button>
+              {location.id === 'LOC_BEIKA_MALL' && (
+                <button
+                  onClick={onOpenShop}
+                  className="p-4 bg-slate-950 hover:bg-slate-800/80 border border-slate-800 hover:border-amber-500/50 rounded-xl text-left transition-all cursor-pointer space-y-1.5"
+                >
+                  <ShoppingBag className="w-5 h-5 text-amber-400" />
+                  <div className="text-sm font-bold text-white">Gian Hàng Bảo Bối Thám Tử</div>
+                  <p className="text-xs text-slate-400">
+                    Mua sắm trang bị hỗ trợ phá án tại Beika Sky Mall.
+                  </p>
+                </button>
+              )}
 
-              <button
-                onClick={() => onTravelToLocation('LOC_SUSHI_IROHA')}
-                className="p-4 bg-slate-950 hover:bg-slate-800/80 border border-slate-800 hover:border-red-500/50 rounded-xl text-left transition-all cursor-pointer space-y-1.5"
-              >
-                <UtensilsCrossed className="w-5 h-5 text-red-400" />
-                <div className="text-sm font-bold text-white">Ăn Tại Quán Sushi Iroha</div>
-                <p className="text-xs text-slate-400">
-                  Thưởng thức sushi cá ngừ Otoro và trà xanh nóng.
-                </p>
-              </button>
+              {location.id === 'LOC_KUDO_MANSION' && (
+                <>
+                  <button
+                    onClick={() => {
+                      const ok = onEatMeal(0, 25, 'Trà & Sách tại Thư Viện Kudo');
+                      if (ok) {
+                        conanAudio.playEpiphany();
+                        conanVoice.speak(
+                          'CONAN',
+                          'Uống tách trà ấm trong thư viện nhà Kudo giúp đầu óc minh mẫn hẳn ra!'
+                        );
+                        setLastOrderBanner(
+                          'Đã nghỉ ngơi và đọc hồ sơ trinh thám tại Thư viện Kudo (+25% thể lực)!'
+                        );
+                      }
+                    }}
+                    className="p-4 bg-slate-950 hover:bg-slate-800/80 border border-slate-800 hover:border-sky-500/50 rounded-xl text-left transition-all cursor-pointer space-y-1.5"
+                  >
+                    <Home className="w-5 h-5 text-sky-400" />
+                    <div className="text-sm font-bold text-white">
+                      Thư Viện Kudo & Nghỉ Ngơi (+25% Thể Lực)
+                    </div>
+                    <p className="text-xs text-slate-400">
+                      Nhâm nhi trà nóng, tra cứu kho sách trinh thám của bố Yusaku để hồi phục thể lực miễn phí.
+                    </p>
+                  </button>
+
+                  <button
+                    onClick={() => onNavigateScreen('EVIDENCE')}
+                    className="p-4 bg-slate-950 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-500/50 rounded-xl text-left transition-all cursor-pointer space-y-1.5"
+                  >
+                    <BookOpen className="w-5 h-5 text-emerald-400" />
+                    <div className="text-sm font-bold text-white">Mở Sổ Tang Chứng</div>
+                    <p className="text-xs text-slate-400">
+                      Sắp xếp manh mối và đối chiếu chứng cứ vụ án trong phòng đọc yên tĩnh.
+                    </p>
+                  </button>
+
+                  <button
+                    onClick={onOpenCharacters}
+                    className="p-4 bg-slate-950 hover:bg-slate-800/80 border border-slate-800 hover:border-amber-500/50 rounded-xl text-left transition-all cursor-pointer space-y-1.5"
+                  >
+                    <Sparkles className="w-5 h-5 text-amber-400" />
+                    <div className="text-sm font-bold text-white">Đổi Nhân Vật Phá Án</div>
+                    <p className="text-xs text-slate-400">
+                      Chọn Conan, Kaito Kid, Heiji hoặc Haibara đồng hành điều tra.
+                    </p>
+                  </button>
+                </>
+              )}
+
             </div>
           </div>
         )}
 
-        {/* Quick Destination Switcher Strip */}
-        <div className="bg-slate-900/75 border border-slate-800 rounded-2xl p-3 sm:p-4">
-          <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider mb-2.5">
-            Chuyển Nhanh Đến Địa Điểm Khác Ở Beika
+        {/* Open World Exploration Banner */}
+        <div className="bg-slate-900/75 border border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="text-[11px] font-mono text-emerald-400 uppercase tracking-wider font-bold">
+              DI CHUYỂN TRONG THẾ GIỚI MỞ BEIKA
+            </div>
+            <p className="text-xs text-slate-300 mt-0.5">
+              Ra ngoài đường phố để đi bộ hoặc lái siêu xe tới Quán Cafe Poirot, Quán Sushi Iroha, Nhà Tiến Sĩ Agasa hay Trường Đua Xe.
+            </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {BEIKA_LOCATIONS.map((loc) => {
-              const isCurrent = loc.id === location.id;
-              return (
-                <button
-                  key={loc.id}
-                  onClick={() => onTravelToLocation(loc.id)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                    isCurrent
-                      ? 'bg-red-600 border-red-400 text-white'
-                      : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-600 hover:text-white'
-                  }`}
-                >
-                  <MapPin className={`w-3.5 h-3.5 ${isCurrent ? 'text-white' : 'text-red-400'}`} />
-                  <span>{loc.name}</span>
-                </button>
-              );
-            })}
-          </div>
+          <button
+            onClick={onReturnToWorld}
+            className="self-start sm:self-auto flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all cursor-pointer active:scale-95 whitespace-nowrap"
+          >
+            <Car className="w-4 h-4" />
+            <span>Quay Lại Đường Phố Beika</span>
+          </button>
         </div>
       </div>
+
+      {activeFestivalGame && (
+        <FestivalGamesModal
+          initialGame={activeFestivalGame}
+          onClose={() => setActiveFestivalGame(null)}
+          onReward={handleFestivalGameReward}
+        />
+      )}
     </div>
   );
 };

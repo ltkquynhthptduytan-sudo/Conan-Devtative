@@ -12,9 +12,15 @@ import { CrimeSceneView } from './components/CrimeSceneView';
 import { EvidenceNotebook } from './components/EvidenceNotebook';
 import { SuspectsDossier } from './components/SuspectsDossier';
 import { InterrogationRoom } from './components/InterrogationRoom';
-import { CityMapModal } from './components/CityMapModal';
+import {
+  INITIAL_OPEN_WORLD_STATE,
+  OpenWorldSessionState,
+  OpenWorldView,
+} from './components/OpenWorldView';
 import { CityLocationView } from './components/CityLocationView';
 import { RacingTrackView } from './components/RacingTrackView';
+import { WorldLandmark } from './three/openWorldBuilder';
+import { BlenderCarBundle } from './three/blenderBridge';
 import { RealTimePuzzleModal } from './components/RealTimePuzzleModal';
 import { DeductionClimaxModal } from './components/DeductionClimaxModal';
 import { EvidenceCustomizerModal } from './components/EvidenceCustomizerModal';
@@ -340,9 +346,11 @@ export default function App() {
   const [revealedHintLevels, setRevealedHintLevels] = useState<number>(0);
   const [isHintModalOpen, setIsHintModalOpen] = useState<boolean>(false);
 
-  // Modals & Gadget toggles
-  const [isMapOpen, setIsMapOpen] = useState<boolean>(false);
-  const [activeMapLocationId, setActiveMapLocationId] = useState<string>('LOC_CRIME_SCENE');
+  // Modals, Open World & Gadget toggles
+  const [activeMapLocationId, setActiveMapLocationId] = useState<string>('LOC_POIROT');
+  const [openWorldState, setOpenWorldState] = useState<OpenWorldSessionState>(INITIAL_OPEN_WORLD_STATE);
+  const [blenderCar, setBlenderCar] = useState<BlenderCarBundle | null>(null);
+  const [racingReturnScreen, setRacingReturnScreen] = useState<'TITLE' | 'OPEN_WORLD'>('TITLE');
   const [detectiveEnergy, setDetectiveEnergy] = useState<number>(() => {
     const saved = localStorage.getItem('detective_energy');
     const parsed = saved !== null ? parseInt(saved, 10) : 75;
@@ -433,17 +441,38 @@ export default function App() {
 
   const activeSuspect = activeCase.suspects.find(s => s.id === activeInterrogationSuspectId) || activeCase.suspects[0];
 
-  // City Map Location Travel: teleport directly to the chosen location!
-  const handleSelectMapLocation = (locId: string) => {
-    setIsMapOpen(false);
-    setActiveMapLocationId(locId);
+  // Enter building / venue physically from Beika Open World
+  const handleEnterWorldLandmark = (landmark: WorldLandmark) => {
+    setActiveMapLocationId(landmark.id);
     conanAudio.playClueFound();
-    if (locId === 'LOC_CRIME_SCENE') {
+    if (landmark.actionType === 'CRIME_SCENE') {
       setCurrentScreen('CRIME_SCENE');
-    } else if (locId === 'LOC_RACING_CIRCUIT') {
+    } else if (landmark.actionType === 'RACING') {
+      setRacingReturnScreen('OPEN_WORLD');
       setCurrentScreen('RACING');
+    } else if (landmark.actionType === 'GARAGE') {
+      setRacingReturnScreen('OPEN_WORLD');
+      setCurrentScreen('GARAGE');
     } else {
       setCurrentScreen('CITY_LOCATION');
+    }
+  };
+
+  // Reward coins & energy when talking to Beika NPCs
+  const handleNpcReward = (coinsGain: number, energyGain: number) => {
+    if (coinsGain > 0) {
+      setConanCoins((prev) => {
+        const nextCoins = prev + coinsGain;
+        localStorage.setItem('conan_coins', nextCoins.toString());
+        return nextCoins;
+      });
+    }
+    if (energyGain > 0) {
+      setDetectiveEnergy((prev) => {
+        const nextEnergy = Math.min(100, prev + energyGain);
+        localStorage.setItem('detective_energy', nextEnergy.toString());
+        return nextEnergy;
+      });
     }
   };
 
@@ -530,16 +559,19 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans select-none pb-28 lg:pb-16">
+    <div
+      className={`min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans select-none ${
+        currentScreen === 'OPEN_WORLD' ? '' : 'pb-28 lg:pb-16'
+      }`}
+    >
       {/* Top Navigation */}
       <TopNav
         currentScreen={currentScreen}
         setScreen={(screen) => {
-          if (screen === 'MAP') {
-            setIsMapOpen(true);
-          } else {
-            setCurrentScreen(screen);
+          if (screen === 'RACING' || screen === 'GARAGE') {
+            setRacingReturnScreen(currentScreen === 'OPEN_WORLD' ? 'OPEN_WORLD' : 'TITLE');
           }
+          setCurrentScreen(screen);
         }}
         evidenceCount={collectedEvidenceCount}
         totalEvidence={activeCase.evidence.length}
@@ -587,7 +619,15 @@ export default function App() {
             onOpenCustomizerModal={() => setIsEvidenceCustomizerOpen(true)}
             leaderboardEntries={leaderboardEntries}
             onRefreshLeaderboard={handleRefreshLeaderboard}
-            onOpenRacing={() => setCurrentScreen('RACING')}
+            onOpenWorld={() => setCurrentScreen('OPEN_WORLD')}
+            onOpenGarage={() => {
+              setRacingReturnScreen('TITLE');
+              setCurrentScreen('GARAGE');
+            }}
+            onOpenRacing={() => {
+              setRacingReturnScreen('TITLE');
+              setCurrentScreen('RACING');
+            }}
           />
         )}
 
@@ -632,23 +672,48 @@ export default function App() {
           />
         )}
 
+        {currentScreen === 'OPEN_WORLD' && (
+          <OpenWorldView
+            activeCharacterId={activePlayingCharacter.id}
+            activeCharacterName={activePlayingCharacter.name}
+            conanCoins={conanCoins}
+            detectiveEnergy={detectiveEnergy}
+            blenderCar={blenderCar}
+            savedState={openWorldState}
+            onSaveState={setOpenWorldState}
+            onEnterLandmark={handleEnterWorldLandmark}
+            onOpenGarage={() => {
+              setRacingReturnScreen('OPEN_WORLD');
+              setCurrentScreen('GARAGE');
+            }}
+            onNpcReward={(coins, energy) => handleNpcReward(coins, energy)}
+          />
+        )}
+
         {currentScreen === 'CITY_LOCATION' && (
           <CityLocationView
             locationId={activeMapLocationId}
             conanCoins={conanCoins}
             energy={detectiveEnergy}
             onEatMeal={(cost, gain) => handleEatMeal(cost, gain)}
+            onEarnCoins={(amount) => {
+              setConanCoins((prev) => {
+                const next = prev + amount;
+                localStorage.setItem('conan_coins', next.toString());
+                return next;
+              });
+            }}
             onNavigateScreen={(screen) => setCurrentScreen(screen)}
-            onTravelToLocation={handleSelectMapLocation}
-            onOpenMap={() => setIsMapOpen(true)}
+            onReturnToWorld={() => setCurrentScreen('OPEN_WORLD')}
             onOpenShop={() => setIsShopModalOpen(true)}
             onOpenForensics={() => setIsForensicsLabOpen(true)}
             onOpenCharacters={() => setIsCharacterSelectModalOpen(true)}
           />
         )}
 
-        {currentScreen === 'RACING' && (
+        {(currentScreen === 'RACING' || currentScreen === 'GARAGE') && (
           <RacingTrackView
+            key={currentScreen}
             conanCoins={conanCoins}
             onSpendCoins={(amount) => {
               if (conanCoins < amount) return false;
@@ -666,13 +731,24 @@ export default function App() {
                 return next;
               });
             }}
-            onBack={() => setCurrentScreen('TITLE')}
+            onBack={() => setCurrentScreen(racingReturnScreen)}
+            onDriveInWorld={() => setCurrentScreen('OPEN_WORLD')}
+            garageHeadline={
+              currentScreen === 'GARAGE'
+                ? 'Gara Độ Xe Beika Auto · 21 Dòng Xe'
+                : undefined
+            }
+            blenderCar={blenderCar}
+            onBlenderCarChange={setBlenderCar}
           />
         )}
       </main>
 
       {/* Gadget Toolbar (Always accessible during investigation screens) */}
-      {currentScreen !== 'TITLE' && currentScreen !== 'RACING' && (
+      {currentScreen !== 'TITLE' &&
+        currentScreen !== 'RACING' &&
+        currentScreen !== 'GARAGE' &&
+        currentScreen !== 'OPEN_WORLD' && (
         <GadgetToolbar
           activeGlassesMode={activeGlassesMode}
           onToggleGlasses={() => {
@@ -713,16 +789,6 @@ export default function App() {
             setIsCharacterSelectModalOpen(false);
           }}
           onClose={() => setIsCharacterSelectModalOpen(false)}
-        />
-      )}
-
-      {/* City Map Modal */}
-      {isMapOpen && (
-        <CityMapModal
-          currentLocationId={activeMapLocationId}
-          onSelectLocation={handleSelectMapLocation}
-          onClose={() => setIsMapOpen(false)}
-          isPixelBWMode={isPixelBWMode}
         />
       )}
 

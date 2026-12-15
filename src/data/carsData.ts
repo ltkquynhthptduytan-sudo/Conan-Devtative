@@ -30,7 +30,15 @@ export type CarChassisArchetype =
   | 'LAMBO_SVJ'
   | 'MCLAREN_P1'
   | 'BUGATTI_CHIRON'
-  | 'KOENIGSEGG_JESKO';
+  | 'KOENIGSEGG_JESKO'
+  | 'VW_BEETLE'
+  | 'PORSCHE_356A'
+  | 'WRX_STI'
+  | 'POLICE_R35'
+  | 'MUSCLE_MUSTANG'
+  | 'MUSCLE_CHALLENGER'
+  | 'G_WAGON_SUV'
+  | 'PICKUP_TRUCK';
 
 export interface CarSpec {
   id: string;
@@ -38,7 +46,7 @@ export interface CarSpec {
   brand: string;
   nickname: string;
   archetype: CarChassisArchetype;
-  category: 'JDM' | 'SUPERCAR' | 'HYPERCAR';
+  category: 'JDM' | 'SUPERCAR' | 'HYPERCAR' | 'MUSCLE' | 'SUV_OFFROAD' | 'CLASSIC';
   price: number;
   defaultColor: string;
   baseSpeed: number; // km/h max baseline
@@ -318,6 +326,150 @@ export const RACING_CARS: CarSpec[] = [
     width: 2.04,
     height: 1.11,
   },
+  {
+    id: 'CAR_AGASA_BEETLE',
+    name: 'VW Beetle Tiến Sĩ Agasa',
+    brand: 'Volkswagen',
+    nickname: 'Con Bọ Vàng huyền thoại của Đội Thám Tử Nhí Beika',
+    archetype: 'VW_BEETLE',
+    category: 'CLASSIC',
+    price: 0,
+    defaultColor: '#facc15',
+    baseSpeed: 215,
+    baseAccel: 7.0,
+    baseHandling: 8.6,
+    baseNitro: 7.4,
+    baseDrift: 8.2,
+    length: 4.06,
+    width: 1.72,
+    height: 1.46,
+  },
+  {
+    id: 'CAR_GIN_PORSCHE_356A',
+    name: 'Porsche 356A (Tổ Chức Áo Đen)',
+    brand: 'Porsche',
+    nickname: 'Siêu xe cổ màu đen bí ẩn gắn liền với mật danh Gin',
+    archetype: 'PORSCHE_356A',
+    category: 'CLASSIC',
+    price: 90,
+    defaultColor: '#18181b',
+    baseSpeed: 262,
+    baseAccel: 7.8,
+    baseHandling: 8.9,
+    baseNitro: 8.0,
+    baseDrift: 8.8,
+    length: 4.12,
+    width: 1.76,
+    height: 1.24,
+  },
+  {
+    id: 'CAR_SUBARU_WRX_22B',
+    name: 'Subaru Impreza WRX STI 22B',
+    brand: 'Subaru',
+    nickname: 'Chiến mã Rally Boxer Turbo AWD · Hốc gió capo đặc trưng',
+    archetype: 'WRX_STI',
+    category: 'JDM',
+    price: 75,
+    defaultColor: '#1d4ed8',
+    baseSpeed: 280,
+    baseAccel: 8.6,
+    baseHandling: 9.3,
+    baseNitro: 8.2,
+    baseDrift: 9.2,
+    length: 4.44,
+    width: 1.86,
+    height: 1.28,
+  },
+  {
+    id: 'CAR_POLICE_R35',
+    name: 'Nissan GT-R R35 (Cảnh Sát Tokyo)',
+    brand: 'Nissan',
+    nickname: 'Xe tuần tra tốc độ cao Sở Cảnh Sát Metropolitan · Đèn còi nóc',
+    archetype: 'POLICE_R35',
+    category: 'SUPERCAR',
+    price: 160,
+    defaultColor: '#f8fafc',
+    baseSpeed: 325,
+    baseAccel: 9.3,
+    baseHandling: 9.1,
+    baseNitro: 8.8,
+    baseDrift: 8.7,
+    length: 4.62,
+    width: 1.92,
+    height: 1.26,
+  },
+  {
+    id: 'CAR_MUSTANG_GT500',
+    name: 'Ford Mustang Shelby GT500',
+    brand: 'Ford',
+    nickname: 'Xe Cơ Bắp Mỹ V8 Supercharged 760 HP · Tiếng gầm uy lực',
+    archetype: 'MUSCLE_MUSTANG',
+    category: 'MUSCLE',
+    price: 140,
+    defaultColor: '#0284c7',
+    baseSpeed: 312,
+    baseAccel: 8.9,
+    baseHandling: 8.2,
+    baseNitro: 8.8,
+    baseDrift: 9.3,
+    length: 4.72,
+    width: 1.94,
+    height: 1.24,
+  },
+  {
+    id: 'CAR_DODGE_HELLCAT',
+    name: 'Dodge Challenger SRT Hellcat',
+    brand: 'Dodge',
+    nickname: 'Quái thú Cơ Bắp V8 6.2L đốt lốp Drift cực gắt',
+    archetype: 'MUSCLE_CHALLENGER',
+    category: 'MUSCLE',
+    price: 175,
+    defaultColor: '#dc2626',
+    baseSpeed: 318,
+    baseAccel: 9.1,
+    baseHandling: 8.0,
+    baseNitro: 9.0,
+    baseDrift: 9.5,
+    length: 4.82,
+    width: 1.96,
+    height: 1.28,
+  },
+  {
+    id: 'CAR_AMG_G63',
+    name: 'Mercedes-AMG G63 Brabus',
+    brand: 'Mercedes-AMG',
+    nickname: 'Dòng SUV hạng sang V8 Biturbo gầm cao · Bề thế uy quyền',
+    archetype: 'G_WAGON_SUV',
+    category: 'SUV_OFFROAD',
+    price: 210,
+    defaultColor: '#18181b',
+    baseSpeed: 264,
+    baseAccel: 8.3,
+    baseHandling: 7.9,
+    baseNitro: 8.2,
+    baseDrift: 8.0,
+    length: 4.76,
+    width: 2.02,
+    height: 1.72,
+  },
+  {
+    id: 'CAR_RAPTOR_R',
+    name: 'Ford F-150 Raptor R',
+    brand: 'Ford',
+    nickname: 'Siêu bán tải địa hình V8 gầm cao 700 HP chinh phục mọi phố',
+    archetype: 'PICKUP_TRUCK',
+    category: 'SUV_OFFROAD',
+    price: 190,
+    defaultColor: '#ea580c',
+    baseSpeed: 258,
+    baseAccel: 8.1,
+    baseHandling: 7.8,
+    baseNitro: 8.5,
+    baseDrift: 8.4,
+    length: 5.08,
+    width: 2.08,
+    height: 1.7,
+  },
 ];
 
 export const PAINT_OPTIONS: Array<{ label: string; hex: string }> = [
@@ -574,31 +726,42 @@ export const GARAGE_STORAGE_KEY = 'beika_racing_garage_v1';
 
 export function getDefaultTuningForCar(car: CarSpec): CarTuningConfig {
   const isTypeR = car.archetype === 'CIVIC_TYPE_R';
+  const isPolice = car.archetype === 'POLICE_R35';
+  const isWrx = car.archetype === 'WRX_STI';
+  const isMuscle = car.category === 'MUSCLE';
+  const isSuvOrTruck = car.category === 'SUV_OFFROAD';
+  const isBeetle = car.archetype === 'VW_BEETLE';
   return {
     paintColor: car.defaultColor,
     livery:
-      car.archetype === 'AE86_TRUENO'
+      car.archetype === 'AE86_TRUENO' || isPolice
         ? 'PANDA_TWO_TONE'
         : isTypeR
           ? 'TYPE_R_CHAMPION'
-          : 'NONE',
+          : isMuscle || isWrx
+            ? 'RACING_STRIPES'
+            : 'NONE',
     spoiler:
       car.archetype === 'AE86_TRUENO'
         ? 'DUCKTAIL'
-        : isTypeR
+        : isTypeR || isWrx || isPolice
           ? 'GT_WING'
-          : 'STOCK',
+          : isSuvOrTruck || isBeetle
+            ? 'NONE'
+            : 'STOCK',
     frontAero: isTypeR ? 'LIP_SPLITTER' : 'STOCK',
     exhaust: isTypeR
       ? 'CENTER_TRIPLE'
       : car.category === 'HYPERCAR'
         ? 'CENTER_SUPERCAR'
-        : 'DUAL',
-    hoodStyle: isTypeR ? 'VENTED_CARBON' : 'STOCK',
+        : isMuscle
+          ? 'QUAD_TITANIUM'
+          : 'DUAL',
+    hoodStyle: isTypeR ? 'VENTED_CARBON' : isWrx || isMuscle ? 'SCOOP_TURBO' : 'STOCK',
     rollCage: false,
     roofScoop: false,
-    rimStyle: car.archetype === 'NISSAN_R34' ? 'GOLD' : isTypeR ? 'RACING_RED' : 'SILVER',
-    rimDesign: car.archetype === 'PORSCHE_GT3' ? 'MESH_BBS' : 'MULTI_6',
+    rimStyle: car.archetype === 'NISSAN_R34' || isWrx ? 'GOLD' : isTypeR ? 'RACING_RED' : isSuvOrTruck ? 'CARBON' : 'SILVER',
+    rimDesign: car.archetype === 'PORSCHE_GT3' ? 'MESH_BBS' : isMuscle ? 'STAR_5' : 'MULTI_6',
     stance: 'STOCK',
     headlightTint: 'XENON_WHITE',
     underglowColor: 'NONE',
@@ -624,9 +787,15 @@ export function loadGarageState(): RacingGarageState {
       const parsed = JSON.parse(raw) as Partial<RacingGarageState>;
       const unlocked = Array.isArray(parsed.unlockedCarIds)
         ? Array.from(
-            new Set(['CAR_RX7_FD3S', 'CAR_NISSAN_R34', 'CAR_CIVIC_TYPE_R', ...parsed.unlockedCarIds])
+            new Set([
+              'CAR_RX7_FD3S',
+              'CAR_NISSAN_R34',
+              'CAR_CIVIC_TYPE_R',
+              'CAR_AGASA_BEETLE',
+              ...parsed.unlockedCarIds,
+            ])
           )
-        : ['CAR_RX7_FD3S', 'CAR_NISSAN_R34', 'CAR_CIVIC_TYPE_R'];
+        : ['CAR_RX7_FD3S', 'CAR_NISSAN_R34', 'CAR_CIVIC_TYPE_R', 'CAR_AGASA_BEETLE'];
 
       // Merge each car's tuning with its full defaults so newly added fields exist
       const tuningByCar: Record<string, CarTuningConfig> = {};
@@ -657,7 +826,7 @@ export function loadGarageState(): RacingGarageState {
 
   return {
     selectedCarId: 'CAR_RX7_FD3S',
-    unlockedCarIds: ['CAR_RX7_FD3S', 'CAR_NISSAN_R34', 'CAR_CIVIC_TYPE_R'],
+    unlockedCarIds: ['CAR_RX7_FD3S', 'CAR_NISSAN_R34', 'CAR_CIVIC_TYPE_R', 'CAR_AGASA_BEETLE'],
     tuningByCar: defaultTuning,
     racesWon: 0,
     bestLapSeconds: null,
