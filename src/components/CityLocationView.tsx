@@ -20,6 +20,8 @@ import {
   PartyPopper,
   Fish,
   Drumstick,
+  Gift,
+  Gamepad2,
 } from 'lucide-react';
 import { BEIKA_LOCATIONS } from '../data/mapData';
 import { GameScreen } from '../types';
@@ -29,6 +31,17 @@ import {
   FestivalGamesModal,
   FestivalStallGameId,
 } from './FestivalGamesModal';
+import { ToyGamesModal } from './ToyGamesModal';
+import {
+  addOwnedToy,
+  loadOwnedToys,
+  TOY_STORE_MENU,
+  ToyPlayGameId,
+} from '../data/toysData';
+import {
+  EatingEffectOverlay,
+  EatingEffectPayload,
+} from './EatingEffectOverlay';
 
 interface MenuItem {
   id: string;
@@ -202,6 +215,56 @@ const JOLLIBEE_MENU: MenuItem[] = [
     speaker: 'CONAN',
   },
   {
+    id: 'JB_MIX_COMBO',
+    name: 'Combo Mỳ Ý & Gà Giòn Vui Vẻ',
+    subtitle: 'Bộ đôi trứ danh Gà Rán + Jolly Spaghetti',
+    description: 'Phần ăn thịnh soạn gồm 1 miếng gà Chickenjoy giòn rụm, 1 đĩa mỳ Ý bò băm phô mai và ly Pepsi lớn.',
+    price: 32,
+    energyRestore: 45,
+    reactionLine: 'Combo cả Gà Rán lẫn Mỳ Ý ăn cực kỳ đã! Đủ sức truy đuổi băng Áo Đen suốt cả ngày luôn!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'JB_SPICY_RICE',
+    name: 'Gà Sốt Cay Chilli & Cơm Trắng',
+    subtitle: 'Cay nồng kích thích vị giác',
+    description: 'Miếng gà rán phủ lớp sốt cay ngọt đặc biệt ăn kèm cơm trắng dẻo thơm và súp rau củ.',
+    price: 28,
+    energyRestore: 40,
+    reactionLine: 'Gà sốt cay đậm đà bắt cơm quá! Hương vị cay nhẹ làm mình tỉnh táo hẳn!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'JB_BURGER_STEAK',
+    name: 'Cơm Bò Băm Sốt Tiêu Đen & Nấm',
+    subtitle: 'Bít tết kiểu Jollibee mềm thơm',
+    description: 'Hai miếng bò băm áp chảo mềm ngọt rưới sốt nấm tiêu đen béo ngậy dùng cùng cơm nóng.',
+    price: 22,
+    energyRestore: 32,
+    reactionLine: 'Thịt bò mềm thấm đẫm sốt nấm tiêu đen thơm phức! Ngon không kém nhà hàng luôn!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'JB_PEACH_MANGO_PIE',
+    name: 'Bánh Nhân Đào Xoài Chiên Giòn',
+    subtitle: 'Món tráng miệng vỏ giòn nhân ấm',
+    description: 'Vỏ bánh ngàn lớp chiên vàng giòn tan ôm trọn nhân mứt đào và xoài nhiệt đới ngọt thanh.',
+    price: 12,
+    energyRestore: 22,
+    reactionLine: 'Vỏ bánh giòn rụm, nhân đào xoài ngọt thanh ấm nóng thích mê luôn!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'JB_CHEESE_FRIES_TEA',
+    name: 'Khoai Tây Lắc Phô Mai & Trà Xoài Dứa',
+    subtitle: 'Ăn vặt giải nhiệt cực cuốn',
+    description: 'Khoai tây chiên giòn phủ bột phô mai mặn ngọt béo ngậy kèm ly trà trái cây nhiệt đới mát lạnh.',
+    price: 14,
+    energyRestore: 24,
+    reactionLine: 'Khoai tây lắc phô mai giòn tan uống kèm trà xoài dứa mát rượi đúng bài!',
+    speaker: 'CONAN',
+  },
+  {
     id: 'JB_SUNDAE_FREE',
     name: 'Kem Tươi Vani & Trà Đào Mát Lạnh',
     subtitle: 'Phần quà miễn phí từ Chú Ong Jollibee',
@@ -242,15 +305,33 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
   const [orderError, setOrderError] = useState<string | null>(null);
   const [mealsCount, setMealsCount] = useState<number>(0);
   const [omikujiDrawn, setOmikujiDrawn] = useState<boolean>(false);
+  const [gachaSpins, setGachaSpins] = useState<number>(0);
+  const [ownedToys, setOwnedToys] = useState<string[]>(() => loadOwnedToys());
   const [activeFestivalGame, setActiveFestivalGame] =
     useState<FestivalStallGameId | null>(null);
+  const [activeToyGame, setActiveToyGame] = useState<ToyPlayGameId | null>(null);
+  const [eatingEffect, setEatingEffect] = useState<EatingEffectPayload | null>(null);
+
+  const getToyGameId = (itemId: string): ToyPlayGameId =>
+    TOY_STORE_MENU.find((t) => t.id === itemId)?.gameId || 'MINI_4WD';
+
+  const playToyAudioPreview = (gameId: ToyPlayGameId) => {
+    if (gameId === 'MINI_4WD') conanAudio.playToyRcZoom();
+    else if (gameId === 'PLUSH_BOUNCE') conanAudio.playToySqueak();
+    else if (gameId === 'BRICK_BUILD') conanAudio.playToyBrickSnap();
+    else if (gameId === 'DRONE_FLIGHT') conanAudio.playToyDroneFly();
+    else if (gameId === 'SOCCER_KICK' || gameId === 'SKATE_DASH') conanAudio.playToyKickBoom();
+    else if (gameId === 'MECHA_SLASH' || gameId === 'YOYO_SPIN') conanAudio.playToyMechaLaser();
+    else conanAudio.playToyGachaSpin();
+  };
 
   const location = BEIKA_LOCATIONS.find((l) => l.id === locationId) || BEIKA_LOCATIONS[0];
   const isPoirot = location.id === 'LOC_POIROT';
   const isSushi = location.id === 'LOC_SUSHI_IROHA';
   const isFestival = location.id === 'LOC_FESTIVAL';
   const isJollibee = location.id === 'LOC_JOLLIBEE';
-  const isDiningSpot = isPoirot || isSushi || isFestival || isJollibee;
+  const isToyStore = location.id === 'LOC_TOY_STORE';
+  const isDiningSpot = isPoirot || isSushi || isFestival || isJollibee || isToyStore;
   const menuItems = isPoirot
     ? POIROT_MENU
     : isSushi
@@ -259,7 +340,9 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
         ? FESTIVAL_MENU
         : isJollibee
           ? JOLLIBEE_MENU
-          : [];
+          : isToyStore
+            ? TOY_STORE_MENU
+            : [];
 
   const handleOrderDish = (item: MenuItem) => {
     setOrderError(null);
@@ -272,12 +355,29 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
     const ok = onEatMeal(item.price, item.energyRestore, item.name);
     if (!ok) return;
 
-    conanAudio.playEpiphany();
     conanVoice.speak(item.speaker, item.reactionLine);
     setMealsCount((c) => c + 1);
-    setLastOrderBanner(
-      `Đã thưởng thức ${item.name} (+${item.energyRestore}% thể lực)! "${item.reactionLine}"`
-    );
+
+    if (isToyStore) {
+      const mappedGame = getToyGameId(item.id);
+      playToyAudioPreview(mappedGame);
+      setOwnedToys(addOwnedToy(item.id));
+      setLastOrderBanner(
+        `Đã mua ${item.name} (+${item.energyRestore}% tinh thần)! Đã cất vào Túi Đồ Chơi — bạn có thể chơi ngay hoặc mang ra Phố Beika thả chơi 3D!`
+      );
+      setActiveToyGame(mappedGame);
+    } else {
+      conanAudio.playEatCrunch();
+      setEatingEffect({
+        id: Date.now(),
+        dishName: item.name,
+        energyGain: item.energyRestore,
+        reactionLine: item.reactionLine,
+      });
+      setLastOrderBanner(
+        `Đã thưởng thức ${item.name} (+${item.energyRestore}% thể lực)! "${item.reactionLine}"`
+      );
+    }
   };
 
   const handleSpeakDialogue = () => {
@@ -298,6 +398,7 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
     if (isSushi) return <UtensilsCrossed className="w-6 h-6 text-red-400" />;
     if (isFestival) return <PartyPopper className="w-6 h-6 text-rose-400" />;
     if (isJollibee) return <Drumstick className="w-6 h-6 text-yellow-400" />;
+    if (isToyStore) return <Gamepad2 className="w-6 h-6 text-sky-400" />;
     if (location.id === 'LOC_AGASA_LAB') return <FlaskConical className="w-6 h-6 text-purple-400" />;
     if (location.id === 'LOC_TOKYO_TOWER') return <TowerControl className="w-6 h-6 text-cyan-400" />;
     if (location.id === 'LOC_KUDO_MANSION') return <Home className="w-6 h-6 text-sky-400" />;
@@ -329,6 +430,28 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
     conanVoice.speak('CONAN', 'Quẻ Đại Cát! Sự thật luôn chỉ có một!');
     setLastOrderBanner(
       'Rút được quẻ ĐẠI CÁT ("Trí tuệ sắc bén · Vạn sự hanh thông"): +20 Xu Conan & +15% Thể lực!'
+    );
+  };
+
+  const handleSpinToyGacha = () => {
+    setOrderError(null);
+    if (gachaSpins >= 3) {
+      setOrderError('Bạn đã quay hết 3 lượt Trứng Gacha may mắn trong lượt ghé tiệm này rồi!');
+      return;
+    }
+    const prizes = [
+      { title: 'Mô hình Siêu Xe Mini Vàng Ánh Kim', coins: 25, energy: 10 },
+      { title: 'Móc khóa Kaito Kid Phiên Bản Hiếm', coins: 35, energy: 12 },
+      { title: 'Mô hình Robot Biến Hình Beika Mecha', coins: 20, energy: 10 },
+    ];
+    const prize = prizes[gachaSpins % prizes.length];
+    setGachaSpins((s) => s + 1);
+    onEarnCoins?.(prize.coins);
+    onEatMeal(0, prize.energy, prize.title);
+    conanAudio.playEpiphany();
+    conanVoice.speak('CONAN', `Trúng quả trứng Gacha ${prize.title}! Tuyệt vời quá!`);
+    setLastOrderBanner(
+      `Quay Gacha trúng "${prize.title}": +${prize.coins} Xu Conan & +${prize.energy}% Thể lực!`
     );
   };
 
@@ -414,14 +537,16 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
                   {conanCoins.toLocaleString('vi-VN')} Xu Conan
                 </span>
                 {isDiningSpot && (
-                  <span className="font-mono tabular-nums">Đã dùng: {mealsCount} món</span>
+                  <span className="font-mono tabular-nums">
+                    {isToyStore ? `Đã chọn: ${mealsCount} món đồ chơi` : `Đã dùng: ${mealsCount} món`}
+                  </span>
                 )}
               </div>
             </div>
           </div>
         </div>
 
-        {/* Dining Menu Section for Café Poirot & Quán Sushi Beika Iroha */}
+        {/* Dining Menu & Toy Shop Catalog Section */}
         {isDiningSpot && (
           <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-6 shadow-xl space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800">
@@ -432,6 +557,8 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
                   <PartyPopper className="w-5 h-5 text-rose-400" />
                 ) : isJollibee ? (
                   <Drumstick className="w-5 h-5 text-yellow-400" />
+                ) : isToyStore ? (
+                  <Gamepad2 className="w-5 h-5 text-sky-400" />
                 ) : (
                   <UtensilsCrossed className="w-5 h-5 text-red-400" />
                 )}
@@ -443,14 +570,18 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
                         ? 'Gian Hàng Ẩm Thực & Trò Chơi Lễ Hội Matsuri'
                         : isJollibee
                           ? 'Thực Đơn Jollibee Chickenjoy Phố Beika'
-                          : 'Thực Đơn Quán Sushi Beika Iroha'}
+                          : isToyStore
+                            ? 'Kệ Đồ Chơi & Máy Gacha Beika Toy Kingdom'
+                            : 'Thực Đơn Quán Sushi Beika Iroha'}
                   </h2>
                   <p className="text-xs text-slate-400">
                     {isFestival
                       ? 'Thưởng thức món ăn lễ hội Nhật Bản, vớt cá vàng và rút quẻ may mắn Omikuji'
                       : isJollibee
-                        ? 'Gà rán Chickenjoy giòn rụm, mỳ Ý Jolly Spaghetti và kem mát lạnh phục hồi thể lực'
-                        : 'Chọn món ăn và đồ uống để hồi phục thể lực tinh thần trước khi phá án'}
+                        ? 'Gà rán Chickenjoy giòn rụm, Gà sốt cay, Cơm bò băm, Bánh đào xoài và Mỳ Ý Jolly Spaghetti'
+                        : isToyStore
+                          ? 'Chọn xe đua Mini 4WD, gấu bông, bộ Lego hoặc quay Trứng Gacha may mắn nhận thưởng Xu Conan'
+                          : 'Chọn món ăn và đồ uống để hồi phục thể lực tinh thần trước khi phá án'}
                   </p>
                 </div>
               </div>
@@ -504,22 +635,80 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
                         {item.price === 0 ? 'Miễn phí (0 xu)' : `${item.price} Xu Conan`}
                       </span>
 
-                      <button
-                        onClick={() => handleOrderDish(item)}
-                        disabled={!canAfford}
-                        className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer active:scale-95 whitespace-nowrap ${
-                          canAfford
-                            ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-md'
-                            : 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700'
-                        }`}
-                      >
-                        {item.price === 0 ? 'Thưởng Thức Miễn Phí' : 'Gọi Món & Ăn'}
-                      </button>
+                      <div className="flex items-center gap-2">
+                        {isToyStore && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const g = getToyGameId(item.id);
+                              playToyAudioPreview(g);
+                              setActiveToyGame(g);
+                            }}
+                            className="px-3 py-2 rounded-lg text-xs font-bold bg-sky-500 hover:bg-sky-400 text-slate-950 transition-all cursor-pointer active:scale-95 whitespace-nowrap"
+                          >
+                            {ownedToys.includes(item.id) ? 'Chơi Đồ Chơi' : 'Chơi Thử Ngay'}
+                          </button>
+                        )}
+                        <button
+                          onClick={() => handleOrderDish(item)}
+                          disabled={!canAfford}
+                          className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer active:scale-95 whitespace-nowrap ${
+                            canAfford
+                              ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-md'
+                              : 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700'
+                          }`}
+                        >
+                          {item.price === 0
+                            ? isToyStore
+                              ? 'Nhận & Chơi'
+                              : 'Thưởng Thức Miễn Phí'
+                            : isToyStore
+                              ? 'Mua & Chơi'
+                              : 'Gọi Món & Ăn'}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
               })}
             </div>
+
+            {isToyStore && (
+              <div className="p-4 bg-slate-950/85 border border-sky-500/40 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
+                    <Gift className="w-4 h-4 text-sky-400" />
+                    <span>Máy Quay Trứng Gacha Đồ Chơi (Gashapon)</span>
+                  </h3>
+                  <p className="text-xs text-slate-300 mt-0.5">
+                    Vặn cần quay lồng kính tương tác để nhận mô hình hiếm (+20~35 Xu Conan & +10~18% Thể lực). Lượt nhanh còn: {Math.max(0, 3 - gachaSpins)}/3.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      conanAudio.playToyGachaSpin();
+                      setActiveToyGame('GACHA_MACHINE');
+                    }}
+                    className="px-3.5 py-2 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer active:scale-95 whitespace-nowrap"
+                  >
+                    Chơi Máy Quay Gacha
+                  </button>
+                  <button
+                    onClick={handleSpinToyGacha}
+                    disabled={gachaSpins >= 3}
+                    className={`px-3.5 py-2 rounded-lg text-xs font-bold cursor-pointer active:scale-95 whitespace-nowrap ${
+                      gachaSpins < 3
+                        ? 'bg-sky-500 hover:bg-sky-400 text-slate-950'
+                        : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                    }`}
+                  >
+                    {gachaSpins < 3 ? `Quay Nhanh (${3 - gachaSpins})` : 'Hết Quay Nhanh'}
+                  </button>
+                </div>
+              </div>
+            )}
 
             {isFestival && (
               <div className="space-y-3 pt-3 border-t border-slate-800">
@@ -717,11 +906,18 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
                     onClick={() => {
                       const ok = onEatMeal(0, 25, 'Trà & Sách tại Thư Viện Kudo');
                       if (ok) {
-                        conanAudio.playEpiphany();
+                        conanAudio.playEatCrunch();
                         conanVoice.speak(
                           'CONAN',
                           'Uống tách trà ấm trong thư viện nhà Kudo giúp đầu óc minh mẫn hẳn ra!'
                         );
+                        setEatingEffect({
+                          id: Date.now(),
+                          dishName: 'Trà Ấm & Bánh Quy Thư Viện Kudo',
+                          energyGain: 25,
+                          reactionLine:
+                            'Uống tách trà ấm trong thư viện nhà Kudo giúp đầu óc minh mẫn hẳn ra!',
+                        });
                         setLastOrderBanner(
                           'Đã nghỉ ngơi và đọc hồ sơ trinh thám tại Thư viện Kudo (+25% thể lực)!'
                         );
@@ -793,6 +989,19 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
           onReward={handleFestivalGameReward}
         />
       )}
+
+      {activeToyGame && (
+        <ToyGamesModal
+          initialToy={activeToyGame}
+          onClose={() => setActiveToyGame(null)}
+          onReward={handleFestivalGameReward}
+        />
+      )}
+
+      <EatingEffectOverlay
+        effect={eatingEffect}
+        onDismiss={() => setEatingEffect(null)}
+      />
     </div>
   );
 };

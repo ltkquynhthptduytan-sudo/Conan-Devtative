@@ -735,7 +735,7 @@ export default function App() {
             onDriveInWorld={() => setCurrentScreen('OPEN_WORLD')}
             garageHeadline={
               currentScreen === 'GARAGE'
-                ? 'Gara Độ Xe Beika Auto · 21 Dòng Xe'
+                ? 'Gara Độ Xe Beika Auto · 25 Dòng Xe'
                 : undefined
             }
             blenderCar={blenderCar}

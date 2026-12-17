@@ -9,6 +9,7 @@ export type InteriorTheme =
   | 'AGASA_LAB'
   | 'POLICE_HQ'
   | 'JOLLIBEE_DINER'
+  | 'TOY_SHOP'
   | 'JAPANESE_HOUSE_1F'
   | 'JAPANESE_HOUSE_2F';
 
@@ -139,7 +140,8 @@ export function buildHouseInterior(
     theme === 'SUSHI_IROHA' ||
     theme === 'AGASA_LAB' ||
     theme === 'POLICE_HQ' ||
-    theme === 'JOLLIBEE_DINER';
+    theme === 'JOLLIBEE_DINER' ||
+    theme === 'TOY_SHOP';
 
   const halfW = isLargeHall ? 8.0 : 7.0;
   const halfD = isLargeHall ? 7.0 : 6.0;
@@ -165,11 +167,13 @@ export function buildHouseInterior(
       ? createTileFloorTexture('#cbd5e1', '#94a3b8', maxAniso)
       : theme === 'JOLLIBEE_DINER'
         ? createTileFloorTexture('#fef3c7', '#fca5a5', maxAniso)
-        : theme === 'POIROT_CAFE'
-          ? createWoodPlankTexture('#7c4a2d', '#54301b', maxAniso)
-          : theme === 'KUDO_MANSION'
-            ? createWoodPlankTexture('#5c361e', '#3c2110', maxAniso)
-            : createWoodPlankTexture('#8c6239', '#6b4725', maxAniso)
+        : theme === 'TOY_SHOP'
+          ? createTileFloorTexture('#e0f2fe', '#fef08a', maxAniso)
+          : theme === 'POIROT_CAFE'
+            ? createWoodPlankTexture('#7c4a2d', '#54301b', maxAniso)
+            : theme === 'KUDO_MANSION'
+              ? createWoodPlankTexture('#5c361e', '#3c2110', maxAniso)
+              : createWoodPlankTexture('#8c6239', '#6b4725', maxAniso)
   );
 
   const floorMat = track(
@@ -355,6 +359,9 @@ export function buildHouseInterior(
     radius: 2.1,
     kind: 'EXIT',
   });
+
+  const animatedRcCars: THREE.Mesh[] = [];
+  const animatedGachaGlobes: THREE.Mesh[] = [];
 
   // =========================================================================
   // 3. COMPOSITE FURNITURE HELPERS (Each 3-7 Parts + AABB Collider)
@@ -674,15 +681,119 @@ export function buildHouseInterior(
     addPottedPlant(6.6, 5.4);
     addPottedPlant(-6.6, 5.4);
 
-    interactables.push({
-      id: 'JOLLIBEE_COUNTER_SPOT',
-      label: 'Quầy Gọi Gà Rán Chickenjoy',
-      hint: 'Ăn nhanh Gà Giòn & Khoai Tây (+22% Thể lực)',
-      x: 0,
-      z: -2.4,
-      radius: 2.6,
-      kind: 'SNACK',
+    interactables.push(
+      {
+        id: 'JOLLIBEE_COUNTER_SPOT',
+        label: 'Quầy Gọi Gà Rán Chickenjoy & Cơm Bò',
+        hint: 'Ăn nhanh Gà Giòn & Mỳ Ý (+22% Thể lực)',
+        x: 0,
+        z: -2.4,
+        radius: 2.6,
+        kind: 'SNACK',
+      },
+      {
+        id: 'JOLLIBEE_PIE_DESSERT',
+        label: 'Quầy Bánh Đào Xoài & Kem Sundae',
+        hint: 'Thưởng thức bánh chiên giòn ngọt (+18% Thể lực)',
+        x: 3.5,
+        z: 1.5,
+        radius: 2.2,
+        kind: 'SNACK',
+      }
+    );
+  } else if (theme === 'TOY_SHOP') {
+    const toyBlueMat = track(new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.4 }));
+    const toyPinkMat = track(new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.45 }));
+    const toyYellowMat = track(new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35 }));
+    const toyGreenMat = track(new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.45 }));
+
+    // Checkout Counter along North Wall
+    const counter = new THREE.Mesh(unitBox, toyBlueMat);
+    counter.scale.set(6.8, 1.0, 1.25);
+    counter.position.set(0, 0.5, -4.6);
+    const counterTop = new THREE.Mesh(unitBox, toyYellowMat);
+    counterTop.scale.set(7.0, 0.14, 1.35);
+    counterTop.position.set(0, 1.05, -4.6);
+    root.add(counter, counterTop);
+    addBoxCollider('TOY_CHECKOUT', 0, -4.6, 7.2, 1.45);
+
+    // Colorful Side Toy Shelves (West & East Walls)
+    const shelfMatList = [toyPinkMat, toyBlueMat, toyYellowMat, toyGreenMat];
+    [-7.1, 7.1].forEach((sx, sideIdx) => {
+      const rack = new THREE.Mesh(unitBox, lightWoodMat);
+      rack.scale.set(1.0, 2.5, 7.6);
+      rack.position.set(sx, 1.25, -0.5);
+      root.add(rack);
+      addBoxCollider(`TOY_SHELF_${sideIdx}`, sx, -0.5, 1.2, 7.8);
+
+      for (let ti = 0; ti < 5; ti++) {
+        const box = new THREE.Mesh(unitBox, shelfMatList[(ti + sideIdx) % shelfMatList.length]);
+        box.scale.set(0.55, 0.52, 0.72);
+        box.position.set(sx + (sideIdx === 0 ? 0.32 : -0.32), 1.65 + (ti % 2) * 0.65, -3.0 + ti * 1.4);
+        root.add(box);
+      }
     });
+
+    // Center Mini 4WD RC Car Track Table & Animated Demo Toy Cars
+    const rcTable = new THREE.Mesh(unitBox, toyGreenMat);
+    rcTable.scale.set(4.4, 0.78, 2.4);
+    rcTable.position.set(0, 0.39, 0.8);
+    const rcTrack = new THREE.Mesh(unitBox, darkMetalMat);
+    rcTrack.scale.set(4.0, 0.08, 2.0);
+    rcTrack.position.set(0, 0.82, 0.8);
+    const miniCar1 = new THREE.Mesh(unitBox, toyPinkMat);
+    miniCar1.scale.set(0.45, 0.18, 0.25);
+    miniCar1.position.set(-0.9, 0.94, 0.4);
+    const miniCar2 = new THREE.Mesh(unitBox, toyYellowMat);
+    miniCar2.scale.set(0.45, 0.18, 0.25);
+    miniCar2.position.set(0.9, 0.94, 1.2);
+    root.add(rcTable, rcTrack, miniCar1, miniCar2);
+    animatedRcCars.push(miniCar1, miniCar2);
+    addBoxCollider('TOY_RC_TABLE', 0, 0.8, 4.6, 2.6);
+
+    // Gashapon Capsule Vending Machine Trio (SE Corner)
+    const gachaGlobeMat = track(
+      new THREE.MeshPhysicalMaterial({
+        color: 0xe0f2fe,
+        roughness: 0.12,
+        metalness: 0.05,
+        transparent: true,
+        opacity: 0.72,
+      })
+    );
+    for (let g = 0; g < 3; g++) {
+      const gx = 4.6 + g * 1.05;
+      const base = new THREE.Mesh(unitBox, g === 1 ? toyYellowMat : toyPinkMat);
+      base.scale.set(0.85, 1.15, 0.85);
+      base.position.set(gx, 0.575, 4.4);
+      const globe = new THREE.Mesh(unitCyl, gachaGlobeMat);
+      globe.scale.set(0.75, 0.78, 0.75);
+      globe.position.set(gx, 1.54, 4.4);
+      root.add(base, globe);
+      animatedGachaGlobes.push(globe);
+    }
+    addBoxCollider('TOY_GACHA', 5.65, 4.4, 3.0, 1.1);
+
+    interactables.push(
+      {
+        id: 'TOY_RC_SPOT',
+        label: 'Đường Đua Xe Điều Khiển Mini 4WD',
+        hint: 'Chơi thử xe mô hình & nhận quà (+15 Xu Conan)',
+        x: 0,
+        z: 2.7,
+        radius: 2.3,
+        kind: 'CLUE',
+      },
+      {
+        id: 'TOY_GACHA_SPOT',
+        label: 'Máy Quay Trứng Gacha Đồ Chơi',
+        hint: 'Nhận mô hình may mắn (+15% Thể lực)',
+        x: 4.8,
+        z: 2.8,
+        radius: 2.2,
+        kind: 'SNACK',
+      }
+    );
   } else {
     // =========================================================================
     // STANDARD JAPANESE NEIGHBORHOOD HOUSE (1F / 2F) — Multi-Room Walkable!
@@ -811,6 +922,17 @@ export function buildHouseInterior(
     for (const r of markerRings) {
       r.scale.set(pulse, pulse, 1);
     }
+    animatedRcCars.forEach((car, idx) => {
+      const t = elapsed * (2.6 + idx * 0.4) + idx * Math.PI;
+      const cx = Math.cos(t) * 1.45;
+      const cz = 0.8 + Math.sin(t) * 0.58;
+      car.position.set(cx, 0.94, cz);
+      car.rotation.y = -Math.atan2(0.58 * Math.cos(t), -1.45 * Math.sin(t));
+    });
+    animatedGachaGlobes.forEach((globe, idx) => {
+      globe.rotation.y = elapsed * (0.9 + idx * 0.25);
+      globe.position.y = 1.54 + Math.sin(elapsed * 3 + idx) * 0.03;
+    });
   };
 
   const dispose = () => {

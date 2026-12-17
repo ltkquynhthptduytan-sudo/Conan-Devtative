@@ -378,7 +378,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               className="w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-3.5 bg-gradient-to-r from-teal-500 to-emerald-600 hover:from-teal-400 hover:to-emerald-500 text-slate-950 font-black text-xs sm:text-sm rounded-xl shadow-2xl shadow-emerald-950/50 transition-all uppercase tracking-wider active:scale-95 cursor-pointer"
             >
               <Wrench className="w-4 h-4" />
-              <span>Gara Xe (21 Dòng Xe)</span>
+              <span>Gara Xe (25 Dòng Xe)</span>
             </button>
           )}
 

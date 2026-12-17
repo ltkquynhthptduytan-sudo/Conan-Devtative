@@ -418,8 +418,8 @@ export function createBeikaNpcSystem(
     {
       id: 'NPC_KENSUKE',
       name: 'Kỹ Sư Độ Xe Kensuke',
-      role: 'Gara Độ Xe Beika Auto (21 Dòng Xe)',
-      line: 'Chào mừng đến Beika Auto! Trong gara hiện có đủ JDM, Siêu Xe, Hypercar, Cơ bắp Mỹ Mustang/Hellcat, SUV G63 và Bán tải Raptor R. Vào chọn xe rồi lái thẳng ra phố nhé!',
+      role: 'Gara Độ Xe Beika Auto (25 Dòng Xe)',
+      line: 'Chào mừng đến Beika Auto! Trong gara hiện có 25 dòng xe từ JDM, Siêu Xe, Pagani Zonda, BMW M3 GTR, Miata MX-5 đến Xe Địa Hình Baja Buggy. Vào chọn xe rồi lái thẳng ra phố nhé!',
       rewardCoins: 15,
       rewardEnergy: 0,
       color: '#10b981',
@@ -663,6 +663,28 @@ export function createBeikaNpcSystem(
     -Math.PI * 0.5
   );
 
+  addCitizenNpc(
+    {
+      shirtColor: 0x0ea5e9,
+      pantsColor: 0xf43f5e,
+      hairColor: 0x451a03,
+      skinColor: 0xf4ccb3,
+      apronColor: 0xfef08a,
+    },
+    {
+      id: 'NPC_TOY_OWNER',
+      name: 'Cô Chủ Tiệm Đồ Chơi Hana',
+      role: 'Beika Toy Kingdom · Đường Đua Mini 4WD & Gacha',
+      line: 'Chào Conan-kun! Cửa hàng vừa nhập thêm xe đua Mini 4WD, Lego thám tử và máy quay trứng Gacha may mắn! Ghé vào tham quan và thử vận may nhé!',
+      rewardCoins: 15,
+      rewardEnergy: 10,
+      color: '#38bdf8',
+    },
+    -49.2,
+    -81.4,
+    0.25
+  );
+
   // 4. Ambient AI Traffic Vehicles cruising Inner Ring (±74) AND Outer Expressway (±142)
   const spawnTrafficCar = (
     carId: string,
@@ -730,6 +752,8 @@ export function createBeikaNpcSystem(
   spawnTrafficCar('CAR_AMG_G63', innerLaneCCW, 3, 13.5);
   spawnTrafficCar('CAR_MUSTANG_GT500', expresswayCW, 1, 18.5);
   spawnTrafficCar('CAR_CIVIC_TYPE_R', expresswayCCW, 3, 17.5);
+  spawnTrafficCar('CAR_PAGANI_ZONDA', expresswayCW, 3, 19.5);
+  spawnTrafficCar('CAR_BMW_M3_GTR', outerLaneCW, 1, 16.0);
 
   const getDynamicColliders = (): DynamicCircleCollider[] => {
     const cols: DynamicCircleCollider[] = [];

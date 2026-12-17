@@ -859,7 +859,7 @@ export function buildBeikaOpenWorld(maxAniso: number, isSoftwareGl: boolean): Be
     landmarks.push({
       id: 'LOC_GARAGE',
       name: 'Gara Độ Xe Beika Auto',
-      subtitle: 'Kho 21 dòng xe · Sơn, Bodykit & Động cơ',
+      subtitle: 'Kho 25 dòng xe · Sơn, Bodykit & Động cơ',
       x: bx,
       z: bz,
       doorX: bx + 9.8,
@@ -1277,6 +1277,100 @@ export function buildBeikaOpenWorld(maxAniso: number, isSoftwareGl: boolean): Be
       theme: 'JOLLIBEE_DINER',
       wallColorHex: 0xfef3c7,
       landmarkId: 'LOC_JOLLIBEE',
+    });
+  }
+
+  // =========================================================================
+  // LANDMARK 15: CỬA HÀNG ĐỒ CHƠI BEIKA TOY KINGDOM (North Ring Block)
+  // =========================================================================
+  {
+    const bx = -54;
+    const bz = -90;
+    const grp = new THREE.Group();
+    grp.position.set(bx, 0, bz);
+
+    const toyCreamMat = track(new THREE.MeshStandardMaterial({ color: 0xfef9c3, roughness: 0.72 }));
+    const toySkyMat = track(new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.45 }));
+    const toyCoralMat = track(new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.45 }));
+    const toyGoldMat = track(new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35, metalness: 0.2 }));
+    const toyMintMat = track(new THREE.MeshStandardMaterial({ color: 0x34d399, roughness: 0.45 }));
+
+    const shopBody = new THREE.Mesh(track(new THREE.BoxGeometry(13.2, 5.4, 10.2)), toyCreamMat);
+    shopBody.position.y = 2.7;
+    shopBody.castShadow = !isSoftwareGl;
+    shopBody.receiveShadow = !isSoftwareGl;
+    grp.add(shopBody);
+
+    // Colorful Toy-Block Roof Fascia
+    const roofBand = new THREE.Mesh(track(new THREE.BoxGeometry(13.8, 1.2, 10.8)), toySkyMat);
+    roofBand.position.y = 5.85;
+    grp.add(roofBand);
+
+    const blockColors = [toyCoralMat, toyGoldMat, toyMintMat, toySkyMat];
+    for (let i = 0; i < 6; i++) {
+      const stud = new THREE.Mesh(
+        track(new THREE.CylinderGeometry(0.55, 0.55, 0.4, 12)),
+        blockColors[i % blockColors.length]
+      );
+      stud.position.set(-5.0 + i * 2.0, 6.62, 3.8);
+      grp.add(stud);
+    }
+
+    // Front Awning & Display Showcase Windows facing South (+Z toward North Ring Road)
+    const awning = new THREE.Mesh(track(new THREE.BoxGeometry(10.2, 0.34, 2.0)), toyCoralMat);
+    awning.position.set(0, 3.45, 5.95);
+    awning.rotation.x = -0.18;
+    grp.add(awning);
+
+    for (const wx of [-3.9, 0, 3.9]) {
+      const win = new THREE.Mesh(track(new THREE.BoxGeometry(2.9, 2.3, 0.2)), warmWindowMat);
+      win.position.set(wx, 1.9, 5.12);
+      grp.add(win);
+    }
+
+    // Giant Rooftop Toy Cube & Golden Star Emblem
+    const toyCube = new THREE.Mesh(track(new THREE.BoxGeometry(2.2, 2.2, 2.2)), toyCoralMat);
+    toyCube.position.set(0, 7.55, 1.4);
+    toyCube.rotation.y = Math.PI / 6;
+    const toyStar = new THREE.Mesh(track(new THREE.OctahedronGeometry(0.95, 0)), toyGoldMat);
+    toyStar.position.set(0, 9.35, 1.4);
+    grp.add(toyCube, toyStar);
+
+    const toySignTex = track(
+      createSignboardTexture('BEIKA TOY KINGDOM', 'ĐỒ CHƠI · MINI 4WD · GACHA', '#1e3a8a', '#fde047')
+    );
+    const sign = new THREE.Mesh(
+      track(new THREE.BoxGeometry(10.2, 1.45, 0.28)),
+      track(new THREE.MeshBasicMaterial({ map: toySignTex }))
+    );
+    sign.position.set(0, 4.65, 5.32);
+    grp.add(sign);
+
+    root.add(grp);
+    addBoxCollider('TOY_STORE', bx, bz, 13.6, 10.6);
+
+    createEntrancePad(bx, bz + 7.6, '#38bdf8');
+    landmarks.push({
+      id: 'LOC_TOY_STORE',
+      name: 'Cửa Hàng Đồ Chơi Beika Toy Kingdom',
+      subtitle: 'Mô hình Xe Mini 4WD · Lego & Gacha',
+      x: bx,
+      z: bz,
+      doorX: bx,
+      doorZ: bz + 7.6,
+      color: '#38bdf8',
+      actionType: 'LOCATION',
+    });
+    houses.push({
+      id: 'HOUSE_LOC_TOY_STORE',
+      name: 'Beika Toy Kingdom (Nội Thất 3D)',
+      subtitle: 'Đường đua Mini 4WD, Kệ Đồ Chơi & Máy Gacha',
+      doorX: bx,
+      doorZ: bz + 7.6,
+      outsideYaw: 0,
+      theme: 'TOY_SHOP',
+      wallColorHex: 0xfef9c3,
+      landmarkId: 'LOC_TOY_STORE',
     });
   }
 

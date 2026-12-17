@@ -15,9 +15,11 @@ import {
   MessageCircle,
   Minimize2,
   Navigation,
+  Sparkles,
   Wind,
   Wrench,
   X,
+  Gamepad2,
 } from 'lucide-react';
 import {
   computeEffectiveStats,
@@ -53,6 +55,17 @@ import {
   FestivalGamesModal,
   FestivalStallGameId,
 } from './FestivalGamesModal';
+import { ToyGamesModal } from './ToyGamesModal';
+import {
+  loadOwnedToys,
+  TOY_STORE_MENU,
+  ToyPlayGameId,
+} from '../data/toysData';
+import { createStreetToyController } from '../three/streetToyPlayer';
+import {
+  EatingEffectOverlay,
+  EatingEffectPayload,
+} from './EatingEffectOverlay';
 
 export interface OpenWorldSessionState {
   playerX: number;
@@ -238,6 +251,14 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
     useState<FestivalStallGameId | null>(null);
   const activeFestivalGameRef = useRef<FestivalStallGameId | null>(null);
   activeFestivalGameRef.current = activeFestivalGame;
+  const [activeToyGame, setActiveToyGame] = useState<ToyPlayGameId | null>(null);
+  const activeToyGameRef = useRef<ToyPlayGameId | null>(null);
+  activeToyGameRef.current = activeToyGame;
+  const [eatingEffect, setEatingEffect] = useState<EatingEffectPayload | null>(null);
+  const [ownedToys, setOwnedToys] = useState<string[]>(() => loadOwnedToys());
+  const [activeStreetToyId, setActiveStreetToyId] = useState<string | null>(null);
+  const activeStreetToyRef = useRef<string | null>(null);
+  activeStreetToyRef.current = activeStreetToyId;
   const [hud, setHud] = useState<WorldHudSnapshot>({
     isDriving: savedState.isDriving,
     speedKmh: 0,
@@ -291,6 +312,8 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
     interactIndoors: () => void;
     talkToNearestNpc: () => void;
     summonCar: () => void;
+    toggleStreetToy: (toyId: string) => void;
+    triggerStreetToyBurst: () => void;
   }>({
     toggleEnterExitCar: () => {},
     enterNearestLandmark: () => {},
@@ -300,6 +323,8 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
     interactIndoors: () => {},
     talkToNearestNpc: () => {},
     summonCar: () => {},
+    toggleStreetToy: () => {},
+    triggerStreetToyBurst: () => {},
   });
 
   const inputRef = useRef({
@@ -346,8 +371,11 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
   // Keyboard bindings for walking, driving, entering car (E), entering building (F), camera (C)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (activeFestivalGameRef.current) {
-        if (e.key === 'Escape') setActiveFestivalGame(null);
+      if (activeFestivalGameRef.current || activeToyGameRef.current) {
+        if (e.key === 'Escape') {
+          setActiveFestivalGame(null);
+          setActiveToyGame(null);
+        }
         return;
       }
       const k = e.key.toLowerCase();
@@ -366,6 +394,7 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
       if (k === 't' && !e.repeat) actionsRef.current.talkToNearestNpc();
       if (k === 'g' && !e.repeat && onOpenGarageRef.current) onOpenGarageRef.current();
       if (k === 'h' && !e.repeat) actionsRef.current.summonCar();
+      if (k === 'r' && !e.repeat) actionsRef.current.triggerStreetToyBurst();
       if (k === 'c' && !e.repeat) setIsFirstPerson((v) => !v);
       if (k === 'escape') setActiveDialogue(null);
     };
@@ -600,6 +629,10 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
 
     const npcSystem = createBeikaNpcSystem(procTextures.contactShadow);
     scene.add(npcSystem.root);
+
+    const streetToyCtrl = createStreetToyController();
+    streetToyCtrl.setActiveToy(activeStreetToyRef.current);
+    scene.add(streetToyCtrl.root);
 
     // Pooled Rear Tire Smoke & Skid Marks
     const smokeTex = createSmokeSpriteTexture();
@@ -914,15 +947,55 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
         }
         return;
       }
+      if (item.id === 'TOY_RC_SPOT') {
+        inputRef.current.forward = false;
+        inputRef.current.backward = false;
+        inputRef.current.left = false;
+        inputRef.current.right = false;
+        conanAudio.playToyRcZoom();
+        setActiveToyGame('MINI_4WD');
+        return;
+      }
+      if (item.id === 'TOY_GACHA_SPOT') {
+        inputRef.current.forward = false;
+        inputRef.current.backward = false;
+        inputRef.current.left = false;
+        inputRef.current.right = false;
+        conanAudio.playToyGachaSpin();
+        setActiveToyGame('GACHA_MACHINE');
+        return;
+      }
       const actionKey = `${st.insideHouse.id}:${item.id}`;
+      if (item.kind === 'SNACK') {
+        const firstTime = !usedIndoorActionsRef.current.has(actionKey);
+        if (firstTime) {
+          usedIndoorActionsRef.current.add(actionKey);
+          onNpcRewardRef.current?.(0, 15, st.insideHouse.name);
+        }
+        conanAudio.playEatCrunch();
+        setEatingEffect({
+          id: Date.now(),
+          dishName: item.label,
+          energyGain: firstTime ? 15 : 0,
+          reactionLine: firstTime
+            ? 'Ngon quá! Hồi phục thể lực tức thì luôn!'
+            : 'Nếm thêm một miếng cho vui miệng nào!',
+        });
+        showToast(
+          firstTime
+            ? `${item.label} (+15% Thể lực)!`
+            : `Đang thưởng thức lại ${item.label}!`
+        );
+        return;
+      }
       if (usedIndoorActionsRef.current.has(actionKey)) {
         conanAudio.playClueFound();
         showToast(`${item.label} — Bạn đã kiểm tra vị trí này rồi!`);
         return;
       }
       usedIndoorActionsRef.current.add(actionKey);
-      if (item.kind === 'REST' || item.kind === 'SNACK') {
-        const energyGain = item.kind === 'REST' ? 20 : 15;
+      if (item.kind === 'REST') {
+        const energyGain = 20;
         onNpcRewardRef.current?.(0, energyGain, st.insideHouse.name);
         conanAudio.playEpiphany();
         showToast(`${item.label} (+${energyGain}% Thể lực)!`);
@@ -1078,6 +1151,41 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
       persistStateNow();
     };
 
+    const playToySoundById = (toyId: string) => {
+      if (toyId === 'TOY_MINI_4WD') conanAudio.playToyRcZoom();
+      else if (toyId === 'TOY_PLUSH_DUO') conanAudio.playToySqueak();
+      else if (toyId === 'TOY_BRICK_SET') conanAudio.playToyBrickSnap();
+      else if (toyId === 'TOY_MINI_DRONE') conanAudio.playToyDroneFly();
+      else if (toyId === 'TOY_SOCCER_BELT' || toyId === 'TOY_TURBO_SKATE') {
+        conanAudio.playToyKickBoom();
+      } else if (toyId === 'TOY_MECHA_ROBOT' || toyId === 'TOY_YOYO_LIGHT') {
+        conanAudio.playToyMechaLaser();
+      } else conanAudio.playToyGachaSpin();
+    };
+
+    actionsRef.current.toggleStreetToy = (toyId: string) => {
+      const next = activeStreetToyRef.current === toyId ? null : toyId;
+      activeStreetToyRef.current = next;
+      setActiveStreetToyId(next);
+      streetToyCtrl.setActiveToy(next);
+      if (next) {
+        playToySoundById(next);
+        const info = TOY_STORE_MENU.find((t) => t.id === next);
+        showToast(`Đang thả ${info?.shortLabel || 'đồ chơi'} ra chơi tại Phố Beika! (Bấm R bật hiệu ứng)`);
+      } else {
+        conanAudio.playBowtieDial();
+        showToast('Đã cất đồ chơi vào túi!');
+      }
+    };
+
+    actionsRef.current.triggerStreetToyBurst = () => {
+      if (!activeStreetToyRef.current || st.insideHouse || st.isDriving) return;
+      playToySoundById(activeStreetToyRef.current);
+      streetToyCtrl.triggerActionBurst();
+      const info = TOY_STORE_MENU.find((t) => t.id === activeStreetToyRef.current);
+      showToast(`Kích hoạt tuyệt chiêu ${info?.shortLabel || 'đồ chơi'} ngoài phố!`);
+    };
+
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
     }
@@ -1131,6 +1239,8 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
       const refPlayerX = st.isDriving ? st.carX : st.playerX;
       const refPlayerZ = st.isDriving ? st.carZ : st.playerZ;
       npcSystem.update(dt, elapsed, refPlayerX, refPlayerZ);
+      streetToyCtrl.root.visible = !st.insideHouse && !st.isDriving;
+      streetToyCtrl.update(dt, elapsed, st.playerX, st.playerZ, st.playerYaw);
       const dynamicColliders = npcSystem.getDynamicColliders();
 
       let displayKmh = 0;
@@ -1586,6 +1696,7 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
 
       detective.dispose();
       playerCar.dispose();
+      streetToyCtrl.dispose();
       npcSystem.dispose();
       if (st.indoorInterior) st.indoorInterior.dispose();
       world.dispose();
@@ -1671,6 +1782,59 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
             </span>
           </div>
         </div>
+
+        {/* Street Playable Purchased Toys Dock (Visible when walking outdoors with purchased toys) */}
+        {!hud.insideHouse && !hud.isDriving && ownedToys.length > 0 && (
+          <div className="pointer-events-auto bg-slate-950/92 border border-sky-500/45 rounded-xl p-2 shadow-xl max-w-[300px] space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-[10px] font-bold text-sky-300 uppercase tracking-wider">
+              <span className="flex items-center gap-1">
+                <Gamepad2 className="w-3 h-3" />
+                <span>Chơi Đồ Chơi Tại Phố</span>
+              </span>
+              {activeStreetToyId && (
+                <button
+                  type="button"
+                  onClick={() => actionsRef.current.triggerStreetToyBurst()}
+                  className="px-1.5 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[9px] cursor-pointer active:scale-95"
+                >
+                  Hiệu Ứng (R)
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {TOY_STORE_MENU.filter((t) => ownedToys.includes(t.id)).map((toy) => {
+                const isDeployed = activeStreetToyId === toy.id;
+                return (
+                  <button
+                    key={toy.id}
+                    type="button"
+                    onClick={() => actionsRef.current.toggleStreetToy(toy.id)}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-bold transition-colors cursor-pointer ${
+                      isDeployed
+                        ? 'bg-sky-500 text-slate-950 shadow'
+                        : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700'
+                    }`}
+                  >
+                    {toy.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+            {activeStreetToyId && (
+              <button
+                type="button"
+                onClick={() => {
+                  const found = TOY_STORE_MENU.find((t) => t.id === activeStreetToyId);
+                  if (found) setActiveToyGame(found.gameId);
+                }}
+                className="w-full py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] flex items-center justify-center gap-1 cursor-pointer active:scale-95"
+              >
+                <Sparkles className="w-3 h-3" />
+                <span>Mở Sân Chơi Mini-Game</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Top-Right Compact Status & Camera/Fullscreen Controls */}
@@ -1709,7 +1873,7 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
             <button
               onClick={() => onOpenGarage()}
               className="flex items-center gap-1 px-2.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px] shadow-lg cursor-pointer active:scale-95"
-              title="Mở Gara Độ Xe 21 Dòng Xe (Phím G)"
+              title="Mở Gara Độ Xe 25 Dòng Xe (Phím G)"
             >
               <Wrench className="w-3.5 h-3.5" />
               <span>Gara Xe</span>
@@ -2039,6 +2203,22 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
           }}
         />
       )}
+
+      {activeToyGame && (
+        <ToyGamesModal
+          initialToy={activeToyGame}
+          onClose={() => setActiveToyGame(null)}
+          onReward={(coinsGain, energyGain, label) => {
+            onNpcRewardRef.current?.(coinsGain, energyGain, label);
+            showToast(`${label}: +${coinsGain} Xu Conan & +${energyGain}% Thể lực!`);
+          }}
+        />
+      )}
+
+      <EatingEffectOverlay
+        effect={eatingEffect}
+        onDismiss={() => setEatingEffect(null)}
+      />
     </div>
   );
 };

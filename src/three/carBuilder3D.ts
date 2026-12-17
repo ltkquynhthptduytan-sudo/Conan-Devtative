@@ -162,8 +162,50 @@ function createSideProfileShape(archetype: CarChassisArchetype, L: number): THRE
     return s;
   }
 
-  if (archetype === 'NISSAN_R34' || archetype === 'AE86_TRUENO' || archetype === 'WRX_STI' || archetype === 'POLICE_R35') {
-    // Crisp sculpted JDM coupe / rally sedan beltline
+  if (archetype === 'PAGANI_ZONDA') {
+    s.moveTo(-halfL, 0.22);
+    s.lineTo(halfL * 0.96, 0.14);
+    s.lineTo(halfL, 0.31);
+    s.bezierCurveTo(halfL * 0.8, 0.54, halfL * 0.45, 0.61, halfL * 0.22, 0.67);
+    s.lineTo(-halfL * 0.42, 0.72);
+    s.lineTo(-halfL * 0.96, 0.68);
+    s.lineTo(-halfL, 0.34);
+    s.closePath();
+    return s;
+  }
+
+  if (archetype === 'MIATA_ROADSTER') {
+    s.moveTo(-halfL, 0.21);
+    s.lineTo(halfL * 0.96, 0.18);
+    s.lineTo(halfL, 0.44);
+    s.bezierCurveTo(halfL * 0.72, 0.62, halfL * 0.44, 0.65, halfL * 0.22, 0.68);
+    s.lineTo(-halfL * 0.72, 0.7);
+    s.lineTo(-halfL * 0.97, 0.66);
+    s.lineTo(-halfL, 0.34);
+    s.closePath();
+    return s;
+  }
+
+  if (archetype === 'BAJA_BUGGY') {
+    s.moveTo(-halfL, 0.38);
+    s.lineTo(halfL * 0.96, 0.36);
+    s.lineTo(halfL, 0.74);
+    s.lineTo(halfL * 0.42, 0.86);
+    s.lineTo(-halfL * 0.52, 0.86);
+    s.lineTo(-halfL * 0.96, 0.78);
+    s.lineTo(-halfL, 0.44);
+    s.closePath();
+    return s;
+  }
+
+  if (
+    archetype === 'NISSAN_R34' ||
+    archetype === 'AE86_TRUENO' ||
+    archetype === 'WRX_STI' ||
+    archetype === 'POLICE_R35' ||
+    archetype === 'BMW_M3_GTR'
+  ) {
+    // Crisp sculpted JDM / Euro coupe beltline
     const frontH = archetype === 'AE86_TRUENO' ? 0.51 : archetype === 'POLICE_R35' ? 0.54 : 0.58;
     s.moveTo(-halfL, 0.22);
     s.lineTo(halfL * 0.97, 0.19);
@@ -563,9 +605,11 @@ export function createProceduralCar3D(
 
   const isSuv = spec.archetype === 'G_WAGON_SUV';
   const isTruck = spec.archetype === 'PICKUP_TRUCK';
+  const isBuggy = spec.archetype === 'BAJA_BUGGY';
+  const isRoadster = spec.archetype === 'MIATA_ROADSTER';
   const isBeetle = spec.archetype === 'VW_BEETLE';
   const isPolice = spec.archetype === 'POLICE_R35';
-  const bodyLift = isSuv || isTruck ? 0.24 : 0;
+  const bodyLift = isSuv || isTruck || isBuggy ? 0.24 : 0;
 
   if (tuning.hoodStyle === 'CLEAR_ENGINE') {
     // Detailed visible red engine valve cover + 4 intake runners under clear hood window!
@@ -646,19 +690,20 @@ export function createProceduralCar3D(
     'MCLAREN_P1',
     'BUGATTI_CHIRON',
     'KOENIGSEGG_JESKO',
+    'PAGANI_ZONDA',
   ].includes(spec.archetype);
   const isHatch = spec.archetype === 'CIVIC_TYPE_R';
 
   const cabinFrontZ = isMidEngine
     ? L * 0.25
-    : isSuv || isTruck
+    : isSuv || isTruck || isBuggy
       ? L * 0.24
       : isHatch || isBeetle
         ? L * 0.21
         : L * 0.18;
   const cabinFrontTopZ = isSuv
     ? L * 0.14
-    : isTruck
+    : isTruck || isBuggy
       ? L * 0.14
       : isMidEngine
         ? L * 0.05
@@ -667,7 +712,7 @@ export function createProceduralCar3D(
           : L * 0.02;
   const cabinRearTopZ = isSuv
     ? -L * 0.42
-    : isTruck
+    : isTruck || isBuggy
       ? -L * 0.14
       : isMidEngine
         ? -L * 0.18
@@ -676,23 +721,25 @@ export function createProceduralCar3D(
           : -L * 0.21;
   const cabinRearZ = isSuv
     ? -L * 0.47
-    : isTruck
-      ? -L * 0.18
+    : isTruck || isBuggy
+      ? -L * 0.26
       : isMidEngine
         ? -L * 0.38
         : isHatch
           ? -L * 0.44
           : -L * 0.37;
-  const cabinHeight = isSuv || isTruck
-    ? 0.62
+  const cabinHeight = isSuv || isTruck || isBuggy
+    ? 0.58
     : isBeetle
       ? 0.56
       : spec.category === 'HYPERCAR'
         ? 0.36
-        : isHatch
-          ? 0.44
-          : 0.42;
-  const cabinBaseY = (isSuv || isTruck ? 0.94 : 0.7) + stanceDrop;
+        : isRoadster
+          ? 0.34
+          : isHatch
+            ? 0.44
+            : 0.42;
+  const cabinBaseY = (isSuv || isTruck || isBuggy ? 0.94 : 0.7) + stanceDrop;
 
   // Interior cockpit tub + racing bucket seats + steering wheel (visible through glass!)
   const interiorGroup = new THREE.Group();
@@ -853,8 +900,8 @@ export function createProceduralCar3D(
     bodyGroup.add(spareCover);
   }
 
-  if (isTruck) {
-    // Open Cargo Bed Liner + Black Sport Roll Bar behind cab
+  if (isTruck || isBuggy) {
+    // Open Cargo Bed Liner / Offroad Rear Spare Tire + Sport Roll Bar
     const bedLiner = new THREE.Mesh(
       new THREE.BoxGeometry(bodyWidth * 0.84, 0.05, L * 0.32),
       darkTrimMat
@@ -864,10 +911,18 @@ export function createProceduralCar3D(
 
     const rollHoops = new THREE.Mesh(
       new THREE.BoxGeometry(bodyWidth * 0.82, 0.38, 0.12),
-      darkTrimMat
+      isBuggy ? headlightMat : darkTrimMat
     );
     rollHoops.position.set(0, 1.08 + stanceDrop, -L * 0.19);
     bodyGroup.add(rollHoops);
+
+    if (isBuggy) {
+      const spare = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.24, 18), darkTrimMat);
+      spare.rotation.x = Math.PI / 2;
+      spare.rotation.z = 0.25;
+      spare.position.set(0, 1.12 + stanceDrop, -L * 0.38);
+      bodyGroup.add(spare);
+    }
   }
 
   // Side Mirrors on sculpted stalks (red mirror caps for Type R Champion!)
@@ -1243,8 +1298,8 @@ export function createProceduralCar3D(
   }
 
   // 10. Articulated 4 Wheels with Rounded Sidewalls, Rim Design & Stance Camber
-  const wheelRadius = isSuv || isTruck ? 0.41 : 0.34;
-  const wheelWidth = isSuv || isTruck ? 0.31 : isWidebody ? 0.3 : 0.255;
+  const wheelRadius = isSuv || isTruck || isBuggy ? 0.42 : 0.34;
+  const wheelWidth = isSuv || isTruck || isBuggy ? 0.32 : isWidebody ? 0.3 : 0.255;
   const rimHex = RIM_OPTIONS.find((r) => r.id === tuning.rimStyle)?.hex || '#e2e8f0';
   const trackHalfW = W * 0.5 - wheelWidth * 0.3 + (isWidebody ? 0.045 : 0);
 

@@ -38,7 +38,11 @@ export type CarChassisArchetype =
   | 'MUSCLE_MUSTANG'
   | 'MUSCLE_CHALLENGER'
   | 'G_WAGON_SUV'
-  | 'PICKUP_TRUCK';
+  | 'PICKUP_TRUCK'
+  | 'MIATA_ROADSTER'
+  | 'BMW_M3_GTR'
+  | 'PAGANI_ZONDA'
+  | 'BAJA_BUGGY';
 
 export interface CarSpec {
   id: string;
@@ -470,6 +474,78 @@ export const RACING_CARS: CarSpec[] = [
     width: 2.08,
     height: 1.7,
   },
+  {
+    id: 'CAR_MAZDA_MIATA_MX5',
+    name: 'Mazda MX-5 Miata (NA Roadster)',
+    brand: 'Mazda',
+    nickname: 'Xe mui trần Roadster đèn mắt ếch siêu linh hoạt trên mọi góc cua',
+    archetype: 'MIATA_ROADSTER',
+    category: 'CLASSIC',
+    price: 0,
+    defaultColor: '#dc2626',
+    baseSpeed: 248,
+    baseAccel: 7.7,
+    baseHandling: 9.4,
+    baseNitro: 7.9,
+    baseDrift: 9.3,
+    length: 3.98,
+    width: 1.74,
+    height: 1.18,
+  },
+  {
+    id: 'CAR_BMW_M3_GTR',
+    name: 'BMW M3 GTR (E46 Race Spec)',
+    brand: 'BMW',
+    nickname: 'Huyền thoại đường phố V8 P60B40 · Sọc xanh bạc kinh điển',
+    archetype: 'BMW_M3_GTR',
+    category: 'JDM',
+    price: 185,
+    defaultColor: '#cbd5e1',
+    baseSpeed: 318,
+    baseAccel: 9.0,
+    baseHandling: 9.3,
+    baseNitro: 8.8,
+    baseDrift: 9.1,
+    length: 4.5,
+    width: 1.88,
+    height: 1.24,
+  },
+  {
+    id: 'CAR_PAGANI_ZONDA',
+    name: 'Pagani Zonda Cinque',
+    brand: 'Pagani',
+    nickname: 'Tuyệt tác sợi Carbon V12 AMG · Hốc gió nóc & 4 ống xả giữa',
+    archetype: 'PAGANI_ZONDA',
+    category: 'HYPERCAR',
+    price: 500,
+    defaultColor: '#f8fafc',
+    baseSpeed: 396,
+    baseAccel: 9.8,
+    baseHandling: 9.6,
+    baseNitro: 9.5,
+    baseDrift: 8.9,
+    length: 4.62,
+    width: 2.02,
+    height: 1.12,
+  },
+  {
+    id: 'CAR_BAJA_BUGGY',
+    name: 'Xe Địa Hình Baja Buggy 4x4',
+    brand: 'Beika Offroad',
+    nickname: 'Khung ống thép lộ thiên gầm siêu cao chinh phục mọi địa hình',
+    archetype: 'BAJA_BUGGY',
+    category: 'SUV_OFFROAD',
+    price: 110,
+    defaultColor: '#22c55e',
+    baseSpeed: 246,
+    baseAccel: 8.4,
+    baseHandling: 8.7,
+    baseNitro: 8.6,
+    baseDrift: 9.2,
+    length: 4.24,
+    width: 2.04,
+    height: 1.56,
+  },
 ];
 
 export const PAINT_OPTIONS: Array<{ label: string; hex: string }> = [
@@ -728,6 +804,10 @@ export function getDefaultTuningForCar(car: CarSpec): CarTuningConfig {
   const isTypeR = car.archetype === 'CIVIC_TYPE_R';
   const isPolice = car.archetype === 'POLICE_R35';
   const isWrx = car.archetype === 'WRX_STI';
+  const isBmw = car.archetype === 'BMW_M3_GTR';
+  const isZonda = car.archetype === 'PAGANI_ZONDA';
+  const isMiata = car.archetype === 'MIATA_ROADSTER';
+  const isBuggy = car.archetype === 'BAJA_BUGGY';
   const isMuscle = car.category === 'MUSCLE';
   const isSuvOrTruck = car.category === 'SUV_OFFROAD';
   const isBeetle = car.archetype === 'VW_BEETLE';
@@ -738,34 +818,36 @@ export function getDefaultTuningForCar(car: CarSpec): CarTuningConfig {
         ? 'PANDA_TWO_TONE'
         : isTypeR
           ? 'TYPE_R_CHAMPION'
-          : isMuscle || isWrx
+          : isMuscle || isWrx || isBmw
             ? 'RACING_STRIPES'
-            : 'NONE',
+            : isZonda
+              ? 'CARBON_HOOD'
+              : 'NONE',
     spoiler:
       car.archetype === 'AE86_TRUENO'
         ? 'DUCKTAIL'
-        : isTypeR || isWrx || isPolice
+        : isTypeR || isWrx || isPolice || isBmw || isZonda
           ? 'GT_WING'
-          : isSuvOrTruck || isBeetle
+          : isSuvOrTruck || isBeetle || isMiata
             ? 'NONE'
             : 'STOCK',
-    frontAero: isTypeR ? 'LIP_SPLITTER' : 'STOCK',
+    frontAero: isTypeR || isBmw || isZonda ? 'LIP_SPLITTER' : 'STOCK',
     exhaust: isTypeR
       ? 'CENTER_TRIPLE'
       : car.category === 'HYPERCAR'
         ? 'CENTER_SUPERCAR'
-        : isMuscle
+        : isMuscle || isBmw
           ? 'QUAD_TITANIUM'
           : 'DUAL',
-    hoodStyle: isTypeR ? 'VENTED_CARBON' : isWrx || isMuscle ? 'SCOOP_TURBO' : 'STOCK',
-    rollCage: false,
-    roofScoop: false,
+    hoodStyle: isTypeR ? 'VENTED_CARBON' : isWrx || isMuscle || isBmw ? 'SCOOP_TURBO' : 'STOCK',
+    rollCage: isBuggy || isBmw,
+    roofScoop: isZonda,
     rimStyle: car.archetype === 'NISSAN_R34' || isWrx ? 'GOLD' : isTypeR ? 'RACING_RED' : isSuvOrTruck ? 'CARBON' : 'SILVER',
-    rimDesign: car.archetype === 'PORSCHE_GT3' ? 'MESH_BBS' : isMuscle ? 'STAR_5' : 'MULTI_6',
+    rimDesign: car.archetype === 'PORSCHE_GT3' || isBmw ? 'MESH_BBS' : isMuscle ? 'STAR_5' : 'MULTI_6',
     stance: 'STOCK',
     headlightTint: 'XENON_WHITE',
     underglowColor: 'NONE',
-    bodykit: 'STOCK',
+    bodykit: isBmw ? 'WIDEBODY' : 'STOCK',
     engineLevel: 1,
     turboLevel: 1,
     tiresLevel: 1,
@@ -792,10 +874,17 @@ export function loadGarageState(): RacingGarageState {
               'CAR_NISSAN_R34',
               'CAR_CIVIC_TYPE_R',
               'CAR_AGASA_BEETLE',
+              'CAR_MAZDA_MIATA_MX5',
               ...parsed.unlockedCarIds,
             ])
           )
-        : ['CAR_RX7_FD3S', 'CAR_NISSAN_R34', 'CAR_CIVIC_TYPE_R', 'CAR_AGASA_BEETLE'];
+        : [
+            'CAR_RX7_FD3S',
+            'CAR_NISSAN_R34',
+            'CAR_CIVIC_TYPE_R',
+            'CAR_AGASA_BEETLE',
+            'CAR_MAZDA_MIATA_MX5',
+          ];
 
       // Merge each car's tuning with its full defaults so newly added fields exist
       const tuningByCar: Record<string, CarTuningConfig> = {};
@@ -826,7 +915,13 @@ export function loadGarageState(): RacingGarageState {
 
   return {
     selectedCarId: 'CAR_RX7_FD3S',
-    unlockedCarIds: ['CAR_RX7_FD3S', 'CAR_NISSAN_R34', 'CAR_CIVIC_TYPE_R', 'CAR_AGASA_BEETLE'],
+    unlockedCarIds: [
+      'CAR_RX7_FD3S',
+      'CAR_NISSAN_R34',
+      'CAR_CIVIC_TYPE_R',
+      'CAR_AGASA_BEETLE',
+      'CAR_MAZDA_MIATA_MX5',
+    ],
     tuningByCar: defaultTuning,
     racesWon: 0,
     bestLapSeconds: null,

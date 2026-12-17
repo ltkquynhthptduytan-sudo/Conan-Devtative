@@ -288,6 +288,185 @@ class ConanSoundEngine {
     this.playEpiphany();
   }
 
+  public playEatCrunch() {
+    this.resumeContext();
+    if (!this.ctx || !this.sfxGainNode || this.isMuted) return;
+
+    const t = this.ctx.currentTime;
+    // Three crisp bite/crunch bursts followed by a cheerful recovery chime
+    [0, 0.14, 0.28].forEach((offset, i) => {
+      if (!this.ctx || !this.sfxGainNode) return;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(320 + i * 55, t + offset);
+      osc.frequency.exponentialRampToValueAtTime(110, t + offset + 0.08);
+      gain.gain.setValueAtTime(0.32, t + offset);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + offset + 0.09);
+      osc.connect(gain);
+      gain.connect(this.sfxGainNode);
+      osc.start(t + offset);
+      osc.stop(t + offset + 0.1);
+    });
+
+    [659.25, 880, 1046.5].forEach((freq, idx) => {
+      if (!this.ctx || !this.sfxGainNode) return;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t + 0.42 + idx * 0.06);
+      gain.gain.setValueAtTime(0.22, t + 0.42 + idx * 0.06);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.42 + idx * 0.06 + 0.24);
+      osc.connect(gain);
+      gain.connect(this.sfxGainNode);
+      osc.start(t + 0.42 + idx * 0.06);
+      osc.stop(t + 0.42 + idx * 0.06 + 0.26);
+    });
+  }
+
+  public playToyRcZoom() {
+    this.resumeContext();
+    if (!this.ctx || !this.sfxGainNode || this.isMuted) return;
+
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(210, t);
+    osc.frequency.exponentialRampToValueAtTime(780, t + 0.22);
+    osc.frequency.exponentialRampToValueAtTime(520, t + 0.36);
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1800, t);
+
+    gain.gain.setValueAtTime(0.18, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfxGainNode);
+    osc.start(t);
+    osc.stop(t + 0.4);
+  }
+
+  public playToyGachaSpin() {
+    this.resumeContext();
+    if (!this.ctx || !this.sfxGainNode || this.isMuted) return;
+
+    const t = this.ctx.currentTime;
+    [0, 0.08, 0.16, 0.25].forEach((offset, idx) => {
+      if (!this.ctx || !this.sfxGainNode) return;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(420 + idx * 90, t + offset);
+      gain.gain.setValueAtTime(0.14, t + offset);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + offset + 0.06);
+      osc.connect(gain);
+      gain.connect(this.sfxGainNode);
+      osc.start(t + offset);
+      osc.stop(t + offset + 0.07);
+    });
+  }
+
+  public playToyDroneFly() {
+    this.resumeContext();
+    if (!this.ctx || !this.sfxGainNode || this.isMuted) return;
+
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(980, t);
+    osc.frequency.setValueAtTime(1320, t + 0.06);
+    gain.gain.setValueAtTime(0.18, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+    osc.connect(gain);
+    gain.connect(this.sfxGainNode);
+    osc.start(t);
+    osc.stop(t + 0.17);
+  }
+
+  public playToySqueak() {
+    this.resumeContext();
+    if (!this.ctx || !this.sfxGainNode || this.isMuted) return;
+
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(760, t);
+    osc.frequency.exponentialRampToValueAtTime(1420, t + 0.07);
+    osc.frequency.exponentialRampToValueAtTime(920, t + 0.14);
+    gain.gain.setValueAtTime(0.25, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+    osc.connect(gain);
+    gain.connect(this.sfxGainNode);
+    osc.start(t);
+    osc.stop(t + 0.17);
+  }
+
+  public playToyBrickSnap() {
+    this.resumeContext();
+    if (!this.ctx || !this.sfxGainNode || this.isMuted) return;
+
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(520, t);
+    osc.frequency.exponentialRampToValueAtTime(1180, t + 0.05);
+    gain.gain.setValueAtTime(0.26, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+    osc.connect(gain);
+    gain.connect(this.sfxGainNode);
+    osc.start(t);
+    osc.stop(t + 0.1);
+  }
+
+  public playToyKickBoom() {
+    this.resumeContext();
+    if (!this.ctx || !this.sfxGainNode || this.isMuted) return;
+
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(220, t);
+    osc.frequency.exponentialRampToValueAtTime(55, t + 0.18);
+    gain.gain.setValueAtTime(0.38, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+    osc.connect(gain);
+    gain.connect(this.sfxGainNode);
+    osc.start(t);
+    osc.stop(t + 0.24);
+  }
+
+  public playToyMechaLaser() {
+    this.resumeContext();
+    if (!this.ctx || !this.sfxGainNode || this.isMuted) return;
+
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(1400, t);
+    osc.frequency.exponentialRampToValueAtTime(340, t + 0.24);
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(2600, t);
+
+    gain.gain.setValueAtTime(0.22, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfxGainNode);
+    osc.start(t);
+    osc.stop(t + 0.28);
+  }
+
   // --- Background Music Tracks ---
 
   public stopBgm() {
