@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import type { InteriorTheme } from './houseInteriorBuilder';
 import { buildBeikaFestivalDistrict, FestivalStallSpot } from './festivalBuilder';
+import { buildBeikaBeachAndSports, SportSpot } from './beachAndSportsBuilder';
+import {
+  buildBeikaOffroadMountain,
+  getOffroadHeight,
+  getOffroadSurface,
+  GroundSurface,
+  MOUNTAIN_END_Z,
+} from './offroadMountainBuilder';
 
 export interface WorldCollider {
   id: string;
@@ -40,11 +48,16 @@ export interface BeikaOpenWorld {
   landmarks: WorldLandmark[];
   houses: WorldHouseDoor[];
   festivalStalls: FestivalStallSpot[];
+  sportSpots: SportSpot[];
+  getGroundHeight: (x: number, z: number) => number;
+  getGroundSurface: (x: number, z: number) => GroundSurface;
   update: (elapsed: number) => void;
   dispose: () => void;
 }
 
 export const WORLD_HALF_EXTENT = 178;
+export const WORLD_MAX_Z = 248;
+export const WORLD_MIN_Z = MOUNTAIN_END_Z + 8;
 
 function createRoadAsphaltTexture(maxAniso: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -1729,21 +1742,35 @@ export function buildBeikaOpenWorld(maxAniso: number, isSoftwareGl: boolean): Be
   bulbsInst.computeBoundingSphere();
   root.add(polesInst, bulbsInst);
 
-  // Outer Horizon Tokyo Skyline Blocks (surrounds expanded ±178 playable world)
+  // Outer Horizon Tokyo Skyline Blocks (keep southern ocean view open!)
   const skyGeo = track(new THREE.BoxGeometry(1, 1, 1));
   const skyMat = track(new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.2 }));
   const skyCount = 56;
   const skyInst = new THREE.InstancedMesh(skyGeo, skyMat, skyCount);
+  let placedSky = 0;
   for (let i = 0; i < skyCount; i++) {
     const ang = (i / skyCount) * Math.PI * 2;
     const dist = 205 + (i % 5) * 18;
+    const sx = Math.cos(ang) * dist;
+    const sz = Math.sin(ang) * dist;
+    if (
+      (sz > 140 && Math.abs(sx) < 195) ||
+      (sz < -140 && Math.abs(sx) < 205)
+    ) {
+      // Push southern beach & northern mountain towers out of sight so horizons open cleanly
+      dummy.position.set(sx, -200, sz + (sz > 0 ? 350 : -350));
+      dummy.scale.set(0.01, 0.01, 0.01);
+      dummy.updateMatrix();
+      skyInst.setMatrixAt(placedSky++, dummy.matrix);
+      continue;
+    }
     const w = 14 + (i % 4) * 6;
     const h = 28 + ((i * 19) % 66);
     const d = 14 + ((i + 2) % 3) * 6;
-    dummy.position.set(Math.cos(ang) * dist, h * 0.5, Math.sin(ang) * dist);
+    dummy.position.set(sx, h * 0.5, sz);
     dummy.scale.set(w, h, d);
     dummy.updateMatrix();
-    skyInst.setMatrixAt(i, dummy.matrix);
+    skyInst.setMatrixAt(placedSky++, dummy.matrix);
     cTmp.setHex(i % 2 === 0 ? 0x1e293b : 0x263246);
     skyInst.setColorAt(i, cTmp);
   }
@@ -1758,12 +1785,27 @@ export function buildBeikaOpenWorld(maxAniso: number, isSoftwareGl: boolean): Be
   landmarks.push(festival.landmark);
   disposables.push(festival);
 
+  const beachAndSports = buildBeikaBeachAndSports(maxAniso, isSoftwareGl);
+  root.add(beachAndSports.root);
+  colliders.push(...beachAndSports.colliders);
+  landmarks.push(...beachAndSports.landmarks);
+  houses.push(...beachAndSports.houses);
+  disposables.push(beachAndSports);
+
+  const offroadMountain = buildBeikaOffroadMountain(maxAniso, isSoftwareGl);
+  root.add(offroadMountain.root);
+  colliders.push(...offroadMountain.colliders);
+  landmarks.push(offroadMountain.landmark);
+  disposables.push(offroadMountain);
+
   const update = (elapsed: number) => {
     const pulse = 1 + 0.08 * Math.sin(elapsed * 3.5);
     for (const r of beaconRings) {
       r.scale.set(pulse, pulse, 1);
     }
     festival.update(elapsed);
+    beachAndSports.update(elapsed);
+    offroadMountain.update(elapsed);
   };
 
   const dispose = () => {
@@ -1776,6 +1818,9 @@ export function buildBeikaOpenWorld(maxAniso: number, isSoftwareGl: boolean): Be
     landmarks,
     houses,
     festivalStalls: festival.stalls,
+    sportSpots: beachAndSports.sportSpots,
+    getGroundHeight: getOffroadHeight,
+    getGroundSurface: getOffroadSurface,
     update,
     dispose,
   };

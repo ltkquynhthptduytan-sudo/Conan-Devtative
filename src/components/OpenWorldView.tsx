@@ -15,6 +15,7 @@ import {
   MessageCircle,
   Minimize2,
   Navigation,
+  Sliders,
   Sparkles,
   Wind,
   Wrench,
@@ -28,10 +29,15 @@ import {
 } from '../data/carsData';
 import { BuiltCar3D, createProceduralCar3D } from '../three/carBuilder3D';
 import { BlenderCarBundle, loadBlenderCarGLB } from '../three/blenderBridge';
-import { createDetectiveCharacter3D } from '../three/detectiveCharacter3D';
+import {
+  CharacterGesture,
+  createDetectiveCharacter3D,
+} from '../three/detectiveCharacter3D';
 import {
   buildBeikaOpenWorld,
   WORLD_HALF_EXTENT,
+  WORLD_MAX_Z,
+  WORLD_MIN_Z,
   WorldCollider,
   WorldHouseDoor,
   WorldLandmark,
@@ -40,6 +46,8 @@ import {
   buildHouseInterior,
   BuiltHouseInterior,
   IndoorInteractable,
+  RestaurantDish,
+  WaiterStage,
 } from '../three/houseInteriorBuilder';
 import {
   createBeikaNpcSystem,
@@ -49,13 +57,15 @@ import {
 import { createProceduralTextureSet } from '../three/proceduralTextures';
 import { conanAudio } from '../audio/conanSoundEngine';
 import { SteeringWheelControl } from './SteeringWheelControl';
-import { Home, PartyPopper } from 'lucide-react';
+import { Home, PartyPopper, Trophy } from 'lucide-react';
 import type { FestivalStallSpot } from '../three/festivalBuilder';
+import type { SportGameId, SportSpot } from '../three/beachAndSportsBuilder';
 import {
   FestivalGamesModal,
   FestivalStallGameId,
 } from './FestivalGamesModal';
 import { ToyGamesModal } from './ToyGamesModal';
+import { SportsGamesModal } from './SportsGamesModal';
 import {
   loadOwnedToys,
   TOY_STORE_MENU,
@@ -66,6 +76,18 @@ import {
   EatingEffectOverlay,
   EatingEffectPayload,
 } from './EatingEffectOverlay';
+import {
+  computeSuspensionSpecs,
+  loadSuspensionConfig,
+  saveSuspensionConfig,
+  SuspensionConfig,
+} from '../data/suspensionData';
+import {
+  getTrailRoughnessFactor,
+  SUMMIT_HEIGHT,
+  TRAIL_MINIMAP_PTS,
+} from '../three/offroadMountainBuilder';
+import { SuspensionTuningPanel } from './SuspensionTuningPanel';
 
 export interface OpenWorldSessionState {
   playerX: number;
@@ -108,13 +130,20 @@ interface WorldHudSnapshot {
   nearCar: boolean;
   nearestLandmark: WorldLandmark | null;
   nearestFestivalStall: FestivalStallSpot | null;
+  nearestSportSpot: SportSpot | null;
   nearestHouse: WorldHouseDoor | null;
   insideHouse: WorldHouseDoor | null;
   indoorInteractables: IndoorInteractable[];
   nearestInteractable: IndoorInteractable | null;
   indoorHalfW: number;
   indoorHalfD: number;
+  seatedSeatLabel: string | null;
+  waiterStage: WaiterStage;
+  orderedDishName: string | null;
+  restaurantStaffLabel: string;
+  restaurantNpcCount: number;
   nearestNpc: WorldNpcInfo | null;
+  chasingNpcCount: number;
   npcRadarPoints: Array<{ x: number; z: number; color: string; isCar?: boolean }>;
   playerX: number;
   playerZ: number;
@@ -122,7 +151,17 @@ interface WorldHudSnapshot {
   carX: number;
   carZ: number;
   landmarks: WorldLandmark[];
+  sportSpots: SportSpot[];
   steerVisual: number;
+  altitudeM: number;
+  groundSurface: 'ROAD' | 'DIRT' | 'GRASS' | 'ROCK' | 'MUD' | 'SNOW';
+  gradePct: number;
+  bellyScrape: boolean;
+  isAirborne: boolean;
+  isRollRisk: boolean;
+  gearLabel: string;
+  rpm: number;
+  is4wd: boolean;
 }
 
 // Pre-allocated math helpers (zero GC inside animation loop)
@@ -140,10 +179,12 @@ function resolveCircleColliders(
   colliders: WorldCollider[],
   dynamicCircles?: DynamicCircleCollider[],
   boundX = WORLD_HALF_EXTENT,
-  boundZ = WORLD_HALF_EXTENT
+  boundZ?: number
 ): { x: number; z: number; hit: boolean } {
+  const minZ = boundZ !== undefined ? -boundZ : WORLD_MIN_Z;
+  const maxZ = boundZ !== undefined ? boundZ : WORLD_MAX_Z;
   let px = THREE.MathUtils.clamp(x, -boundX, boundX);
-  let pz = THREE.MathUtils.clamp(z, -boundZ, boundZ);
+  let pz = THREE.MathUtils.clamp(z, minZ, maxZ);
   let hit = px !== x || pz !== z;
 
   for (const box of colliders) {
@@ -254,11 +295,54 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
   const [activeToyGame, setActiveToyGame] = useState<ToyPlayGameId | null>(null);
   const activeToyGameRef = useRef<ToyPlayGameId | null>(null);
   activeToyGameRef.current = activeToyGame;
+  const [activeSportGame, setActiveSportGame] = useState<SportGameId | null>(null);
+  const activeSportGameRef = useRef<SportGameId | null>(null);
+  activeSportGameRef.current = activeSportGame;
   const [eatingEffect, setEatingEffect] = useState<EatingEffectPayload | null>(null);
+  const [restaurantMenuState, setRestaurantMenuState] = useState<{
+    houseName: string;
+    staffLabel: string;
+    items: RestaurantDish[];
+  } | null>(null);
+  const restaurantMenuOpenRef = useRef(false);
+  restaurantMenuOpenRef.current = Boolean(restaurantMenuState);
   const [ownedToys, setOwnedToys] = useState<string[]>(() => loadOwnedToys());
   const [activeStreetToyId, setActiveStreetToyId] = useState<string | null>(null);
   const activeStreetToyRef = useRef<string | null>(null);
   activeStreetToyRef.current = activeStreetToyId;
+  const [suspensionConfig, setSuspensionConfig] = useState<SuspensionConfig>(() =>
+    loadSuspensionConfig()
+  );
+  const suspensionConfigRef = useRef<SuspensionConfig>(suspensionConfig);
+  suspensionConfigRef.current = suspensionConfig;
+  const [showSuspensionPanel, setShowSuspensionPanel] = useState(false);
+  const [is4wdLock, setIs4wdLock] = useState(true);
+  const is4wdLockRef = useRef(true);
+  is4wdLockRef.current = is4wdLock;
+  const suspTestBounceRef = useRef(0);
+  const handleSuspensionChange = (next: SuspensionConfig) => {
+    setSuspensionConfig(next);
+    suspensionConfigRef.current = next;
+    saveSuspensionConfig(next);
+  };
+  const handleTestBounce = () => {
+    suspTestBounceRef.current = 1.0;
+    conanAudio.playTick(false);
+  };
+  const [screenBubbles, setScreenBubbles] = useState<
+    Array<{
+      id: string;
+      text: string;
+      left: number;
+      top: number;
+      tone: 'player' | 'angry' | 'happy' | 'info';
+    }>
+  >([]);
+  const playerBubbleRef = useRef<{ text: string; timer: number; tone: 'player' | 'angry' | 'happy' }>({
+    text: '',
+    timer: 0,
+    tone: 'player',
+  });
   const [hud, setHud] = useState<WorldHudSnapshot>({
     isDriving: savedState.isDriving,
     speedKmh: 0,
@@ -267,13 +351,20 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
     nearCar: false,
     nearestLandmark: null,
     nearestFestivalStall: null,
+    nearestSportSpot: null,
     nearestHouse: null,
     insideHouse: null,
     indoorInteractables: [],
     nearestInteractable: null,
     indoorHalfW: 7,
     indoorHalfD: 6,
+    seatedSeatLabel: null,
+    waiterStage: 'IDLE',
+    orderedDishName: null,
+    restaurantStaffLabel: '',
+    restaurantNpcCount: 0,
     nearestNpc: null,
+    chasingNpcCount: 0,
     npcRadarPoints: [],
     playerX: savedState.playerX,
     playerZ: savedState.playerZ,
@@ -281,7 +372,17 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
     carX: savedState.carX,
     carZ: savedState.carZ,
     landmarks: [],
+    sportSpots: [],
     steerVisual: 0,
+    altitudeM: 0,
+    groundSurface: 'ROAD',
+    gradePct: 0,
+    bellyScrape: false,
+    isAirborne: false,
+    isRollRisk: false,
+    gearLabel: 'N',
+    rpm: 850,
+    is4wd: true,
   });
 
   const wrapperRef = useRef<HTMLDivElement | null>(null);
@@ -302,29 +403,38 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
   blenderCarRef.current = blenderCar;
   const metNpcIdsRef = useRef<Set<string>>(new Set());
   const usedIndoorActionsRef = useRef<Set<string>>(new Set());
+  const seatedSeatIdRef = useRef<string | null>(null);
 
   const actionsRef = useRef<{
     toggleEnterExitCar: () => void;
     enterNearestLandmark: () => void;
     playNearestStallGame: () => void;
+    playNearestSportGame: () => void;
     enterNearestHouse3D: () => void;
     exitHouse3D: () => void;
     interactIndoors: () => void;
+    standUpFromSeat: () => void;
+    selectRestaurantDish: (dish: RestaurantDish) => void;
     talkToNearestNpc: () => void;
     summonCar: () => void;
     toggleStreetToy: (toyId: string) => void;
     triggerStreetToyBurst: () => void;
+    performGesture: (gesture: CharacterGesture) => void;
   }>({
     toggleEnterExitCar: () => {},
     enterNearestLandmark: () => {},
     playNearestStallGame: () => {},
+    playNearestSportGame: () => {},
     enterNearestHouse3D: () => {},
     exitHouse3D: () => {},
     interactIndoors: () => {},
+    standUpFromSeat: () => {},
+    selectRestaurantDish: () => {},
     talkToNearestNpc: () => {},
     summonCar: () => {},
     toggleStreetToy: () => {},
     triggerStreetToyBurst: () => {},
+    performGesture: () => {},
   });
 
   const inputRef = useRef({
@@ -371,11 +481,16 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
   // Keyboard bindings for walking, driving, entering car (E), entering building (F), camera (C)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (activeFestivalGameRef.current || activeToyGameRef.current) {
+      if (activeFestivalGameRef.current || activeToyGameRef.current || activeSportGameRef.current) {
         if (e.key === 'Escape') {
           setActiveFestivalGame(null);
           setActiveToyGame(null);
+          setActiveSportGame(null);
         }
+        return;
+      }
+      if (restaurantMenuOpenRef.current) {
+        if (e.key === 'Escape') setRestaurantMenuState(null);
         return;
       }
       const k = e.key.toLowerCase();
@@ -390,13 +505,33 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
       if (k === ' ') inputRef.current.drift = true;
       if (k === 'e' && !e.repeat) actionsRef.current.toggleEnterExitCar();
       if (k === 'f' && !e.repeat) actionsRef.current.enterNearestLandmark();
-      if (k === 'v' && !e.repeat) actionsRef.current.enterNearestHouse3D();
+      if (k === 'v' && !e.repeat) {
+        if (seatedSeatIdRef.current) actionsRef.current.standUpFromSeat();
+        else actionsRef.current.enterNearestHouse3D();
+      }
       if (k === 't' && !e.repeat) actionsRef.current.talkToNearestNpc();
       if (k === 'g' && !e.repeat && onOpenGarageRef.current) onOpenGarageRef.current();
       if (k === 'h' && !e.repeat) actionsRef.current.summonCar();
+      if (k === 'u' && !e.repeat) setShowSuspensionPanel((v) => !v);
+      if (k === 'l' && !e.repeat) {
+        setIs4wdLock((v) => {
+          const next = !v;
+          is4wdLockRef.current = next;
+          conanAudio.playTick(next);
+          return next;
+        });
+      }
       if (k === 'r' && !e.repeat) actionsRef.current.triggerStreetToyBurst();
+      if (k === '1' && !e.repeat) actionsRef.current.performGesture('WAVE');
+      if (k === '2' && !e.repeat) actionsRef.current.performGesture('PEACE');
+      if (k === '3' && !e.repeat) actionsRef.current.performGesture('FLEX');
+      if ((k === '4' || k === 'x') && !e.repeat) actionsRef.current.performGesture('TAUNT_CHAN');
+      if (k === '5' && !e.repeat) actionsRef.current.performGesture('SORRY');
       if (k === 'c' && !e.repeat) setIsFirstPerson((v) => !v);
-      if (k === 'escape') setActiveDialogue(null);
+      if (k === 'escape') {
+        setActiveDialogue(null);
+        setShowSuspensionPanel(false);
+      }
     };
     const onKeyUp = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
@@ -481,25 +616,61 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
       return;
     }
 
+    const totalZ = WORLD_MAX_Z - WORLD_MIN_Z;
     const toMini = (wx: number, wz: number) => ({
       x: ((wx + WORLD_HALF_EXTENT) / (WORLD_HALF_EXTENT * 2)) * size,
-      y: ((wz + WORLD_HALF_EXTENT) / (WORLD_HALF_EXTENT * 2)) * size,
+      y: ((wz - WORLD_MIN_Z) / totalZ) * size,
     });
 
-    // City street grid lines (inner ring ±74 + outer expressway ±142 + cross avenues)
+    // Northern Offroad 118m Alpine Snow Peak Zone (forest -> granite -> snow crown + 5-hairpin trail)
+    const mtnBot = toMini(0, -168).y;
+    const mtnTop = toMini(0, WORLD_MIN_Z).y;
+    ctx.fillStyle = '#1e3a1e';
+    ctx.fillRect(toMini(-188, 0).x, mtnTop, toMini(188, 0).x - toMini(-188, 0).x, mtnBot - mtnTop);
+    // Snow crown marker around summit
+    const sumMini = toMini(0, -428);
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.35)';
+    ctx.beginPath();
+    ctx.arc(sumMini.x, sumMini.y, 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    TRAIL_MINIMAP_PTS.forEach(([tx, tz], i) => {
+      const mp = toMini(tx, tz);
+      if (i === 0) ctx.moveTo(mp.x, mp.y);
+      else ctx.lineTo(mp.x, mp.y);
+    });
+    ctx.stroke();
+
+    // Golden Beach & Turquoise Ocean bands on southern coast
+    const sandTop = toMini(0, 206).y;
+    const oceanTop = toMini(0, 248).y;
+    ctx.fillStyle = '#a16207';
+    ctx.fillRect(0, sandTop, size, oceanTop - sandTop);
+    ctx.fillStyle = '#0284c7';
+    ctx.fillRect(0, oceanTop, size, size - oceanTop);
+
+    // City street grid lines (inner ring ±74 + outer expressway ±142 + coastal road z=200 + cross avenues)
     ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2.6;
     const n142 = toMini(-142, -142);
     const p142 = toMini(142, 142);
     ctx.strokeRect(n142.x, n142.y, p142.x - n142.x, p142.y - n142.y);
 
+    const coastY = toMini(0, 200).y;
+    ctx.beginPath();
+    ctx.moveTo(toMini(-166, 0).x, coastY);
+    ctx.lineTo(toMini(166, 0).x, coastY);
+    ctx.stroke();
+
     ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 3.2;
+    ctx.lineWidth = 2.8;
     const c0 = toMini(0, 0);
     const n74 = toMini(-74, -74);
     const p74 = toMini(74, 74);
     const nAve = toMini(-166, -166);
-    const pAve = toMini(166, 166);
+    const pAve = toMini(166, 202);
     ctx.beginPath();
     ctx.moveTo(c0.x, nAve.y);
     ctx.lineTo(c0.x, pAve.y);
@@ -508,12 +679,19 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
     ctx.strokeRect(n74.x, n74.y, p74.x - n74.x, p74.y - n74.y);
     ctx.stroke();
 
+    // Sports Spots on minimap
+    for (const sp of hud.sportSpots) {
+      const p = toMini(sp.x, sp.z);
+      ctx.fillStyle = sp.color;
+      ctx.fillRect(p.x - 2.5, p.y - 2.5, 5, 5);
+    }
+
     // Landmarks
     for (const lm of hud.landmarks) {
       const p = toMini(lm.doorX, lm.doorZ);
       ctx.fillStyle = lm.color;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 3.6, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -587,7 +765,7 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
     const scene = new THREE.Scene();
     const outdoorBgColor = new THREE.Color(0x131d32);
     const indoorBgColor = new THREE.Color(0x0b101b);
-    const outdoorFog = new THREE.FogExp2(0x131d32, 0.0036);
+    const outdoorFog = new THREE.FogExp2(0x131d32, 0.00175);
     scene.background = outdoorBgColor;
     scene.fog = outdoorFog;
 
@@ -601,19 +779,19 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
     const maxAniso = isSoftwareGl ? 1 : Math.min(4, renderer.capabilities.getMaxAnisotropy());
     const procTextures = createProceduralTextureSet(maxAniso);
 
-    const camera = new THREE.PerspectiveCamera(60, width / height, 0.2, 560);
+    const camera = new THREE.PerspectiveCamera(60, width / height, 0.2, 1100);
 
     // Warm sunset / twilight key light + cool hemisphere sky fill
-    const hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x1e293b, 0.95);
+    const hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x1e293b, 0.98);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfde68a, 2.25);
-    sunLight.position.set(85, 110, 65);
+    const sunLight = new THREE.DirectionalLight(0xfde68a, 2.3);
+    sunLight.position.set(110, 175, 80);
     if (!isSoftwareGl) {
       sunLight.castShadow = true;
       sunLight.shadow.mapSize.set(1024, 1024);
       sunLight.shadow.camera.near = 10;
-      sunLight.shadow.camera.far = 300;
+      sunLight.shadow.camera.far = 360;
       const d = 115;
       sunLight.shadow.camera.left = -d;
       sunLight.shadow.camera.right = d;
@@ -808,6 +986,21 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
       return best;
     };
 
+    const findNearestSportSpot = (x: number, z: number): SportSpot | null => {
+      let best: SportSpot | null = null;
+      let bestDistSq = 42.25; // 6.5m radius
+      for (const s of world.sportSpots) {
+        const dx = x - s.x;
+        const dz = z - s.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestDistSq) {
+          bestDistSq = d2;
+          best = s;
+        }
+      }
+      return best;
+    };
+
     const findNearestIndoorInteractable = (
       x: number,
       z: number,
@@ -866,6 +1059,8 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
       );
       st.insideHouse = house;
       st.indoorInterior = built;
+      seatedSeatIdRef.current = null;
+      setRestaurantMenuState(null);
       st.indoorX = built.spawnX;
       st.indoorZ = built.spawnZ;
       st.indoorYaw = built.spawnYaw;
@@ -891,12 +1086,18 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
 
       setActiveDialogue(null);
       conanAudio.playEpiphany();
-      showToast(`Đã bước vào ${house.name} — WASD để đi lại trong nhà!`);
+      showToast(
+        built.restaurant
+          ? `Đã vào ${house.name} (${built.restaurant.npcNames.length} NPC) — Gọi món tại quầy rồi ngồi vào bàn để nhân viên giao tới!`
+          : `Đã bước vào ${house.name} — WASD để đi lại trong nhà!`
+      );
     };
 
     const exitHouseInterior = () => {
       if (!st.insideHouse || !st.indoorInterior) return;
       const house = st.insideHouse;
+      seatedSeatIdRef.current = null;
+      setRestaurantMenuState(null);
       scene.remove(st.indoorInterior.root);
       st.indoorInterior.dispose();
       st.indoorInterior = null;
@@ -934,9 +1135,28 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
     };
 
     const triggerIndoorInteraction = (item: IndoorInteractable) => {
-      if (!st.insideHouse) return;
+      if (!st.insideHouse || !st.indoorInterior) return;
+      const rest = st.indoorInterior.restaurant;
       if (item.kind === 'EXIT') {
         exitHouseInterior();
+        return;
+      }
+      if (item.kind === 'SEAT' && rest) {
+        const seat = rest.seats.find((s) => s.id === item.id);
+        if (seat) {
+          seatedSeatIdRef.current = seat.id;
+          st.indoorX = seat.seatX;
+          st.indoorZ = seat.seatZ;
+          st.indoorYaw = seat.seatYaw;
+          if (rest.stage === 'ORDERED_WAIT_SEAT') {
+            rest.assignSeat(seat.id);
+            conanAudio.playClueFound();
+            showToast(`Đã ngồi vào ${seat.label} — ${rest.staffLabel} đang bưng món tới!`);
+          } else {
+            conanAudio.playClueFound();
+            showToast(`Đã ngồi vào ${seat.label}! (Nhấn V hoặc W/A/S/D để đứng dậy)`);
+          }
+        }
         return;
       }
       if (item.kind === 'LOCATION_MENU' && st.insideHouse.landmarkId) {
@@ -967,6 +1187,32 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
       }
       const actionKey = `${st.insideHouse.id}:${item.id}`;
       if (item.kind === 'SNACK') {
+        const rest = st.indoorInterior.restaurant;
+        if (rest) {
+          if (rest.stage === 'ORDERED_WAIT_SEAT') {
+            showToast(`Bạn đã gọi ${rest.activeDish?.name}! Hãy ngồi vào bàn trống (F) để nhân viên giao đồ ăn!`);
+            return;
+          }
+          if (rest.stage === 'WAITER_DELIVERING' || rest.stage === 'SERVING_DROP') {
+            showToast(`${rest.staffLabel} đang bưng món tới bàn!`);
+            return;
+          }
+          if (rest.stage === 'SERVED_READY') {
+            showToast('Đồ ăn đã đặt trên bàn rồi! Hãy ngồi xuống ghế và nhấn F để ăn.');
+            return;
+          }
+          inputRef.current.forward = false;
+          inputRef.current.backward = false;
+          inputRef.current.left = false;
+          inputRef.current.right = false;
+          conanAudio.playClueFound();
+          setRestaurantMenuState({
+            houseName: st.insideHouse.name,
+            staffLabel: rest.staffLabel,
+            items: rest.menu,
+          });
+          return;
+        }
         const firstTime = !usedIndoorActionsRef.current.has(actionKey);
         if (firstTime) {
           usedIndoorActionsRef.current.add(actionKey);
@@ -1061,14 +1307,26 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
       }
     };
 
+    actionsRef.current.playNearestSportGame = () => {
+      if (st.insideHouse) return;
+      const refX = st.isDriving ? st.carX : st.playerX;
+      const refZ = st.isDriving ? st.carZ : st.playerZ;
+      const spot = findNearestSportSpot(refX, refZ);
+      if (spot) {
+        inputRef.current.forward = false;
+        inputRef.current.backward = false;
+        inputRef.current.left = false;
+        inputRef.current.right = false;
+        inputRef.current.drift = false;
+        inputRef.current.sprintOrNitro = false;
+        conanAudio.playWhistle();
+        setActiveSportGame(spot.gameId);
+      }
+    };
+
     actionsRef.current.enterNearestLandmark = () => {
       if (st.insideHouse && st.indoorInterior) {
-        const item = findNearestIndoorInteractable(
-          st.indoorX,
-          st.indoorZ,
-          st.indoorInterior.interactables
-        );
-        if (item) triggerIndoorInteraction(item);
+        actionsRef.current.interactIndoors();
         return;
       }
       const refX = st.isDriving ? st.carX : st.playerX;
@@ -1078,8 +1336,27 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
         actionsRef.current.playNearestStallGame();
         return;
       }
+      const sport = findNearestSportSpot(refX, refZ);
+      if (sport) {
+        actionsRef.current.playNearestSportGame();
+        return;
+      }
       const lm = findNearestLandmark(refX, refZ);
       if (lm) {
+        if (lm.id === 'LOC_OFFROAD_MOUNTAIN') {
+          conanAudio.playClueFound();
+          const claimedKey = 'OFFROAD_SUMMIT_CHECKIN_118M';
+          if (!metNpcIdsRef.current.has(claimedKey)) {
+            metNpcIdsRef.current.add(claimedKey);
+            onNpcRewardRef.current?.(250, 50, 'Chinh phục Đỉnh Núi Tuyết Beika 118m');
+            showToast(
+              `Đỉnh Núi Tuyết Beika (${SUMMIT_HEIGHT}m)! Thưởng +250 Xu Conan & +50% Thể lực!`
+            );
+          } else {
+            showToast(`Đứng trên đỉnh núi tuyết ${SUMMIT_HEIGHT}m ngắm toàn cảnh Phố Beika!`);
+          }
+          return;
+        }
         persistStateNow();
         conanAudio.playEpiphany();
         onEnterLandmarkRef.current(lm);
@@ -1106,8 +1383,49 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
       exitHouseInterior();
     };
 
+    actionsRef.current.standUpFromSeat = () => {
+      if (!seatedSeatIdRef.current) return;
+      seatedSeatIdRef.current = null;
+      showToast('Đã đứng dậy khỏi bàn!');
+    };
+
+    actionsRef.current.selectRestaurantDish = (dish: RestaurantDish) => {
+      const rest = st.indoorInterior?.restaurant;
+      if (!rest) return;
+      rest.orderDish(dish);
+      setRestaurantMenuState(null);
+      conanAudio.playClueFound();
+      showToast(
+        `Đã gọi ${dish.name}! Hãy đi tới bàn trống (vòng vàng) và nhấn F để ngồi chờ ${rest.staffLabel} đặt đồ ăn xuống!`
+      );
+    };
+
     actionsRef.current.interactIndoors = () => {
       if (!st.insideHouse || !st.indoorInterior) return;
+      const rest = st.indoorInterior.restaurant;
+      if (seatedSeatIdRef.current && rest) {
+        if (rest.stage === 'SERVED_READY') {
+          const eaten = rest.consumeFood();
+          if (eaten) {
+            onNpcRewardRef.current?.(0, eaten.energy, st.insideHouse.name);
+            conanAudio.playEatCrunch();
+            setEatingEffect({
+              id: Date.now(),
+              dishName: eaten.name,
+              energyGain: eaten.energy,
+              reactionLine: eaten.reactionLine,
+            });
+            showToast(`Đã ăn ${eaten.name} (+${eaten.energy}% Thể lực)!`);
+          }
+          return;
+        }
+        if (rest.stage === 'WAITER_DELIVERING' || rest.stage === 'SERVING_DROP') {
+          showToast(`${rest.staffLabel} đang bưng món tới bàn — chờ chút nhé!`);
+          return;
+        }
+        actionsRef.current.standUpFromSeat();
+        return;
+      }
       const item = findNearestIndoorInteractable(
         st.indoorX,
         st.indoorZ,
@@ -1144,8 +1462,9 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
       st.carYaw = st.playerYaw;
       st.velX = 0;
       st.velZ = 0;
-      playerCar.root.position.set(st.carX, 0, st.carZ);
-      playerCar.root.rotation.y = st.carYaw;
+      const carGroundY = world.getGroundHeight(st.carX, st.carZ);
+      playerCar.root.position.set(st.carX, carGroundY, st.carZ);
+      playerCar.root.rotation.set(0, st.carYaw, 0);
       conanAudio.playClueFound();
       showToast(`Xe ${selectedCar.name} đã đỗ ngay cạnh bạn!`);
       persistStateNow();
@@ -1186,22 +1505,92 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
       showToast(`Kích hoạt tuyệt chiêu ${info?.shortLabel || 'đồ chơi'} ngoài phố!`);
     };
 
+    actionsRef.current.performGesture = (gesture: CharacterGesture) => {
+      const refX = st.insideHouse ? st.indoorX : st.isDriving ? st.carX : st.playerX;
+      const refZ = st.insideHouse ? st.indoorZ : st.isDriving ? st.carZ : st.playerZ;
+      detective.setGesture(gesture, gesture === 'TAUNT_CHAN' ? 2.6 : 2.2);
+
+      if (gesture === 'TAUNT_CHAN') {
+        playerBubbleRef.current = {
+          text: 'CHAN BỐ MÀY! 🔥',
+          timer: 3.4,
+          tone: 'angry',
+        };
+        conanAudio.playWhistle();
+        if (st.insideHouse) {
+          showToast('Bạn ra kí hiệu thách đấu — cả quán quay sang lườm bạn!');
+          return;
+        }
+        const chased = npcSystem.triggerGestureReaction('TAUNT_CHAN', refX, refZ);
+        if (chased > 0) {
+          showToast(`Coi chừng! ${chased} NPC đang nổi cáu và dí bạn để chan!`);
+        } else {
+          showToast('Không có NPC nào gần đây để chọc tức — thử chạy gần quảng trường!');
+        }
+      } else if (gesture === 'SORRY') {
+        playerBubbleRef.current = {
+          text: 'Em xin lỗi ạ! 🕊️',
+          timer: 2.6,
+          tone: 'happy',
+        };
+        conanAudio.playBowtieDial();
+        const calmed = st.insideHouse
+          ? 0
+          : npcSystem.triggerGestureReaction('SORRY', refX, refZ);
+        if (calmed > 0) {
+          showToast(`${calmed} NPC đã hạ hỏa và ngừng dí bạn!`);
+        } else {
+          showToast('Bạn cúi đầu lịch sự xin lỗi!');
+        }
+      } else if (gesture === 'WAVE') {
+        playerBubbleRef.current = { text: 'Chào mọi người! 👋', timer: 2.4, tone: 'player' };
+        conanAudio.playClueFound();
+        if (!st.insideHouse) npcSystem.triggerGestureReaction('WAVE', refX, refZ);
+      } else if (gesture === 'PEACE') {
+        playerBubbleRef.current = { text: 'Tạo dáng chất! ✌️', timer: 2.4, tone: 'player' };
+        conanAudio.playClueFound();
+        if (!st.insideHouse) npcSystem.triggerGestureReaction('PEACE', refX, refZ);
+      } else if (gesture === 'FLEX') {
+        playerBubbleRef.current = { text: 'Căng cơ đỉnh cao! 💪', timer: 2.4, tone: 'player' };
+        conanAudio.playToyKickBoom();
+        if (!st.insideHouse) npcSystem.triggerGestureReaction('FLEX', refX, refZ);
+      }
+    };
+
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
     }
 
-    const spawnRearSmoke = (wx: number, wz: number, yawAngle: number) => {
+    const spawnRearSmoke = (
+      wx: number,
+      wz: number,
+      yawAngle: number,
+      surfaceKind: 'SMOKE' | 'DIRT' | 'MUD' | 'SNOW' | 'ROCK' = 'SMOKE'
+    ) => {
       const slot = smokePool.find((p) => p.life <= 0);
       if (!slot) return;
-      slot.life = 0.65;
-      slot.maxLife = 0.65;
+      const gy = world.getGroundHeight(wx, wz);
+      const isOff = surfaceKind !== 'SMOKE';
+      slot.life = isOff ? 0.78 : 0.65;
+      slot.maxLife = slot.life;
       slot.mesh.visible = true;
-      slot.mesh.position.set(wx + (Math.random() - 0.5) * 0.25, 0.28, wz + (Math.random() - 0.5) * 0.25);
-      slot.mesh.scale.setScalar(0.75);
-      slot.vx = -Math.sin(yawAngle) * 1.3 + (Math.random() - 0.5) * 1.4;
-      slot.vy = 1.2 + Math.random() * 0.8;
-      slot.vz = -Math.cos(yawAngle) * 1.3 + (Math.random() - 0.5) * 1.4;
-      slot.mat.opacity = 0.55;
+      slot.mesh.position.set(wx + (Math.random() - 0.5) * 0.25, gy + 0.3, wz + (Math.random() - 0.5) * 0.25);
+      slot.mesh.scale.setScalar(surfaceKind === 'SNOW' ? 1.1 : isOff ? 0.94 : 0.75);
+      slot.vx = -Math.sin(yawAngle) * 1.3 + (Math.random() - 0.5) * 1.5;
+      slot.vy = (surfaceKind === 'MUD' ? 1.6 : 1.25) + Math.random() * 0.95;
+      slot.vz = -Math.cos(yawAngle) * 1.3 + (Math.random() - 0.5) * 1.5;
+      const hex =
+        surfaceKind === 'SNOW'
+          ? 0xe0f2fe
+          : surfaceKind === 'MUD'
+            ? 0x4a2c14
+            : surfaceKind === 'ROCK'
+              ? 0x94a3b8
+              : surfaceKind === 'DIRT'
+                ? 0xd6b384
+                : 0xffffff;
+      slot.mat.color.setHex(hex);
+      slot.mat.opacity = surfaceKind === 'SNOW' ? 0.7 : isOff ? 0.62 : 0.55;
     };
 
     const maxPhysSpeed = 36 + (carStats.topSpeedKmh - 240) * 0.14;
@@ -1211,6 +1600,26 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
     const clock = new THREE.Clock();
     let frameId = 0;
     let hudSyncAccum = 0;
+
+    // Live 4x4 coilover spring-damper suspension simulation state
+    let suspOffset = 0;
+    let suspVel = 0;
+    let suspPitch = 0;
+    let suspPitchVel = 0;
+    let suspRoll = 0;
+    let suspRollVel = 0;
+    let prevCarGroundY = world.getGroundHeight(st.carX, st.carZ);
+    let carPosY = prevCarGroundY;
+    let carVelY = 0;
+    let isCarAirborne = false;
+    let airTime = 0;
+    let camShake = 0;
+    let currentGradePct = 0;
+    let bellyScrapeTimer = 0;
+    let scrapeAudioCooldown = 0;
+    let isRollRisk = false;
+    let currentGearLabel = 'N';
+    let currentRpm = 850;
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -1238,7 +1647,33 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
       world.update(elapsed);
       const refPlayerX = st.isDriving ? st.carX : st.playerX;
       const refPlayerZ = st.isDriving ? st.carZ : st.playerZ;
-      npcSystem.update(dt, elapsed, refPlayerX, refPlayerZ);
+      if (playerBubbleRef.current.timer > 0) {
+        playerBubbleRef.current.timer = Math.max(0, playerBubbleRef.current.timer - dt);
+      }
+      npcSystem.update(dt, elapsed, refPlayerX, refPlayerZ, st.isDriving, (caughtNpc) => {
+        if (!st.insideHouse && !st.isDriving) {
+          conanAudio.playToyKickBoom();
+          conanAudio.playWhistle();
+          // Playful knock-back push away from chasing NPC
+          const dx = st.playerX - caughtNpc.x;
+          const dz = st.playerZ - caughtNpc.z;
+          const d = Math.hypot(dx, dz) || 1;
+          const pushed = resolveCircleColliders(
+            st.playerX + (dx / d) * 2.2,
+            st.playerZ + (dz / d) * 2.2,
+            0.45,
+            world.colliders
+          );
+          st.playerX = pushed.x;
+          st.playerZ = pushed.z;
+          playerBubbleRef.current = {
+            text: 'Á á bị chan rồi! 😅',
+            timer: 2.2,
+            tone: 'angry',
+          };
+          showToast(`${caughtNpc.name} bắt kịp và chan bạn một cái: "Lần sau bớt gáy nha!"`);
+        }
+      });
       streetToyCtrl.root.visible = !st.insideHouse && !st.isDriving;
       streetToyCtrl.update(dt, elapsed, st.playerX, st.playerZ, st.playerYaw);
       const dynamicColliders = npcSystem.getDynamicColliders();
@@ -1254,11 +1689,59 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
         const indoor = st.indoorInterior;
         indoor.update(elapsed);
 
+        if (indoor.restaurant) {
+          const rStep = indoor.restaurant.step(elapsed, dt, seatedSeatIdRef.current);
+          if (rStep.justPlacedFood && rStep.waiterMessage) {
+            conanAudio.playClueFound();
+            showToast(rStep.waiterMessage);
+          }
+        }
+
         const moveFwd = (inp.forward ? 1 : 0) - (inp.backward ? 1 : 0);
         const turnOrStrafe = (inp.left ? 1 : 0) - (inp.right ? 1 : 0);
         const indoorWalkSpeed = inp.sprintOrNitro ? 6.0 : 3.6;
 
-        if (isFirstPersonRef.current) {
+        // Stand up automatically if player presses WASD while seated
+        if (seatedSeatIdRef.current && (moveFwd !== 0 || turnOrStrafe !== 0)) {
+          seatedSeatIdRef.current = null;
+        }
+
+        const seatedSeat = seatedSeatIdRef.current
+          ? indoor.restaurant?.seats.find((s) => s.id === seatedSeatIdRef.current) || null
+          : null;
+
+        if (seatedSeat) {
+          st.indoorX = seatedSeat.seatX;
+          st.indoorZ = seatedSeat.seatZ;
+          st.indoorYaw = seatedSeat.seatYaw;
+          detective.root.visible = !isFirstPersonRef.current;
+          detective.root.position.set(seatedSeat.seatX, -0.32, seatedSeat.seatZ);
+          detective.root.rotation.y = seatedSeat.seatYaw;
+          detective.updateWalk(0, elapsed, dt);
+
+          if (isFirstPersonRef.current) {
+            camera.position.set(seatedSeat.seatX, 1.15, seatedSeat.seatZ);
+            camera.lookAt(seatedSeat.tableX, seatedSeat.tableY + 0.12, seatedSeat.tableZ);
+          } else {
+            const behindX = THREE.MathUtils.clamp(
+              seatedSeat.seatX - Math.sin(seatedSeat.seatYaw) * 1.6 + 0.9,
+              -(indoor.halfW - 0.5),
+              indoor.halfW - 0.5
+            );
+            const behindZ = THREE.MathUtils.clamp(
+              seatedSeat.seatZ - Math.cos(seatedSeat.seatYaw) * 1.6 + 1.5,
+              -(indoor.halfD - 0.5),
+              indoor.halfD - 0.5
+            );
+            _vDesiredCam.set(behindX, 2.05, behindZ);
+            _vDesiredLook.set(seatedSeat.tableX, seatedSeat.tableY + 0.15, seatedSeat.tableZ);
+            st.camPos.lerp(_vDesiredCam, Math.min(1, dt * 7));
+            st.camLook.lerp(_vDesiredLook, Math.min(1, dt * 8));
+            camera.position.copy(st.camPos);
+            camera.lookAt(st.camLook);
+          }
+          displayKmh = 0;
+        } else if (isFirstPersonRef.current) {
           st.camOrbitYaw += turnOrStrafe * 2.4 * dt;
           _vFwd.set(Math.sin(st.camOrbitYaw), 0, Math.cos(st.camOrbitYaw));
           const vx = _vFwd.x * moveFwd * indoorWalkSpeed;
@@ -1355,18 +1838,75 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
         let fwdSpeed = st.velX * fwdX + st.velZ * fwdZ;
         const latSpeed = st.velX * rightX + st.velZ * rightZ;
 
+        const suspSpecs = computeSuspensionSpecs(suspensionConfigRef.current);
+        const carSurface = world.getGroundSurface(st.carX, st.carZ);
+        const isOffroad = carSurface !== 'ROAD';
+        const is4wd = is4wdLockRef.current;
+        const roughness = getTrailRoughnessFactor(st.carX, st.carZ);
+
+        // Automatic Gearbox & Low-Gear Torque Curve (Gear 1-2 claw up steep alpine hills!)
+        const absFwd = Math.abs(fwdSpeed);
+        let gearNum = 1;
+        if (fwdSpeed < -0.5) {
+          currentGearLabel = 'R';
+          currentRpm = Math.round(THREE.MathUtils.clamp(1100 + absFwd * 380, 900, 6200));
+        } else if (absFwd < 0.4) {
+          currentGearLabel = 'N';
+          currentRpm = Math.round(inp.forward ? 2400 : 850);
+        } else {
+          const speedRatio = absFwd / (is4wd ? maxPhysSpeed * 0.78 : maxPhysSpeed);
+          gearNum = THREE.MathUtils.clamp(Math.floor(speedRatio * 5) + 1, 1, 5);
+          currentGearLabel = `G${gearNum}`;
+          const bandBase = (gearNum - 1) / 5;
+          const withinBand = THREE.MathUtils.clamp((speedRatio - bandBase) * 5, 0, 1);
+          currentRpm = Math.round(1800 + withinBand * 5300 + (inp.sprintOrNitro ? 400 : 0));
+        }
+        const gearTorqueMult = [0, 1.48, 1.24, 1.05, 0.92, 0.82][gearNum] || 1.0;
+        const low4wdTorque = is4wd ? 1.28 : 1.0;
+
+        // Surface-specific rolling drag & traction multiplier
+        const surfaceDrag =
+          carSurface === 'MUD'
+            ? is4wd ? 1.25 : 3.2
+            : carSurface === 'SNOW'
+              ? 1.15
+              : carSurface === 'GRASS'
+                ? 1.55
+                : carSurface === 'ROCK'
+                  ? 1.1
+                  : 0;
+        const surfaceTraction =
+          carSurface === 'MUD'
+            ? is4wd ? 0.88 : 0.48
+            : carSurface === 'SNOW'
+              ? is4wd ? 0.82 : 0.56
+              : carSurface === 'ROCK'
+                ? is4wd ? 1.08 : 0.88
+                : 1.0;
+
         const usingNitro = inp.sprintOrNitro && st.nitro > 2 && (inp.forward || fwdSpeed > 3);
         if (usingNitro) st.nitro = Math.max(0, st.nitro - 18 * dt);
 
-        const effMax = usingNitro ? maxPhysSpeed * 1.25 : maxPhysSpeed;
-        const effAccel = usingNitro ? accelUnits * 1.5 : accelUnits;
+        const baseMax = is4wd ? maxPhysSpeed * 0.8 : maxPhysSpeed;
+        const effMax = usingNitro ? baseMax * 1.28 : baseMax;
+        const effAccel =
+          (usingNitro ? accelUnits * 1.55 : accelUnits) *
+          gearTorqueMult *
+          low4wdTorque *
+          surfaceTraction;
 
-        if (inp.forward) fwdSpeed += effAccel * dt;
-        else if (inp.backward) {
-          if (fwdSpeed > 1.5) fwdSpeed -= 42 * dt;
-          else fwdSpeed -= 16 * dt;
-        } else {
-          fwdSpeed = THREE.MathUtils.damp(fwdSpeed, 0, 1.5, dt);
+        if (!isCarAirborne) {
+          if (inp.forward) fwdSpeed += effAccel * dt;
+          else if (inp.backward) {
+            const brakePower = carSurface === 'SNOW' ? 22 : carSurface === 'MUD' ? 32 : 44;
+            if (fwdSpeed > 1.5) fwdSpeed -= brakePower * dt;
+            else fwdSpeed -= 18 * dt;
+          } else {
+            fwdSpeed = THREE.MathUtils.damp(fwdSpeed, 0, 1.4 + surfaceDrag * 0.5, dt);
+          }
+          if (surfaceDrag > 0 && absFwd > 1.2) {
+            fwdSpeed = THREE.MathUtils.damp(fwdSpeed, 0, surfaceDrag * 0.55, dt);
+          }
         }
         fwdSpeed = THREE.MathUtils.clamp(fwdSpeed, -14, effMax);
 
@@ -1377,12 +1917,12 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
         st.steerVisual = THREE.MathUtils.damp(st.steerVisual, steerInput * 0.44, 12, dt);
 
         const totalSpeed = Math.hypot(fwdSpeed, latSpeed);
-        const wantsDrift = inp.drift && totalSpeed > 8;
-        if (totalSpeed > 0.35) {
+        const wantsDrift = inp.drift && totalSpeed > 8 && !isCarAirborne;
+        if (totalSpeed > 0.35 && !isCarAirborne) {
           const speedFactor = Math.min(1, totalSpeed / 10);
           const dirSign = fwdSpeed >= 0 ? 1 : -1;
           const highSpeedEase = 1 - Math.min(0.4, totalSpeed / (maxPhysSpeed * 1.8));
-          const yawGain = wantsDrift ? 1.42 : 1.0;
+          const yawGain = wantsDrift ? 1.48 : carSurface === 'SNOW' ? 1.22 : 1.0;
           st.carYaw += steerInput * steerRateBase * yawGain * speedFactor * highSpeedEase * dirSign * dt;
         }
 
@@ -1396,16 +1936,46 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
         const newFwd = prevVx * nFwdX + prevVz * nFwdZ;
         let newLat = prevVx * nRightX + prevVz * nRightZ;
 
-        const grip = wantsDrift ? 1.7 : 7.6 + carStats.handlingScore * 0.32;
+        // Lateral tire grip based on surface (ICE/SNOW slides dramatically wide!)
+        const surfaceGripBase =
+          carSurface === 'SNOW'
+            ? is4wd ? 3.2 : 1.85
+            : carSurface === 'MUD'
+              ? is4wd ? 3.8 : 2.3
+              : carSurface === 'DIRT'
+                ? 4.7
+                : carSurface === 'ROCK'
+                  ? 5.9
+                  : 7.6;
+        const gripBase = surfaceGripBase * (isOffroad ? suspSpecs.offroadGripBonus : 1.0);
+        const grip = isCarAirborne
+          ? 0.08
+          : wantsDrift
+            ? isOffroad ? 1.3 : 1.65
+            : gripBase + carStats.handlingScore * 0.32;
         newLat = THREE.MathUtils.damp(newLat, 0, grip, dt);
         if (wantsDrift && Math.abs(steerInput) > 0.1) {
           newLat -= steerInput * 10.5 * dt;
         }
-        const maxLat = Math.max(3.5, Math.abs(newFwd) * 0.85);
+        const maxLat = Math.max(3.5, Math.abs(newFwd) * 0.92);
         newLat = THREE.MathUtils.clamp(newLat, -maxLat, maxLat);
 
         st.velX = newFwd * nFwdX + newLat * nRightX;
         st.velZ = newFwd * nFwdZ + newLat * nRightZ;
+
+        // Steep 118m mountain gravity resistance along forward AND lateral side-slope!
+        const hAheadProbe = world.getGroundHeight(st.carX + nFwdX * 1.6, st.carZ + nFwdZ * 1.6);
+        const hBehindProbe = world.getGroundHeight(st.carX - nFwdX * 1.6, st.carZ - nFwdZ * 1.6);
+        const gradeSin = THREE.MathUtils.clamp((hAheadProbe - hBehindProbe) / 3.2, -0.74, 0.74);
+        currentGradePct = Math.round(gradeSin * 100);
+        if (!isCarAirborne && Math.abs(gradeSin) > 0.02) {
+          const climbAid = is4wd ? 0.68 : 1.0;
+          const liftBoost = isOffroad ? 1 - Math.min(0.24, suspSpecs.liftUnits * 0.55) : 1;
+          const slopeDrag =
+            gradeSin * (inp.forward ? 14.5 * climbAid * liftBoost : 20.5) * dt;
+          st.velX -= nFwdX * slopeDrag;
+          st.velZ -= nFwdZ * slopeDrag;
+        }
 
         const nextPos = resolveCircleColliders(
           st.carX + st.velX * dt,
@@ -1417,54 +1987,211 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
         st.carX = nextPos.x;
         st.carZ = nextPos.z;
         if (nextPos.hit) {
-          st.velX *= 0.65;
-          st.velZ *= 0.65;
+          st.velX *= 0.58;
+          st.velZ *= 0.58;
+          camShake = Math.max(camShake, 0.14);
         }
         st.playerX = st.carX;
         st.playerZ = st.carZ;
         st.playerYaw = st.carYaw;
 
+        // Ground height, 4-wheel slopes & TRUE VERTICAL AIRBORNE / GRAVITY PHYSICS!
+        const groundY = world.getGroundHeight(st.carX, st.carZ);
+        const groundDeltaY = groundY - prevCarGroundY;
+        const slopeLaunchVy = dt > 0.001 ? groundDeltaY / dt : 0;
+
+        if (!isCarAirborne) {
+          // If car crests a steep jump ramp fast, launch cleanly into the air!
+          if (carVelY > 3.2 && groundDeltaY < -0.14 && totalSpeed > 11) {
+            isCarAirborne = true;
+            airTime = 0;
+          } else {
+            carPosY = groundY;
+            carVelY = THREE.MathUtils.clamp(slopeLaunchVy, -12, 16);
+          }
+        }
+
+        if (isCarAirborne) {
+          airTime += dt;
+          carVelY -= 22.5 * dt; // Realistic gravity pull
+          carPosY += carVelY * dt;
+          if (carPosY <= groundY) {
+            // LANDING IMPACT! Compress springs hard, burst dust/snow, shake cam!
+            const impactSpeed = Math.max(0, -carVelY);
+            carPosY = groundY;
+            carVelY = 0;
+            isCarAirborne = false;
+            if (impactSpeed > 4.2) {
+              suspVel -= Math.min(8.5, impactSpeed * 0.62) * suspSpecs.bumpTransmission;
+              suspPitchVel += Math.min(1.6, impactSpeed * 0.14);
+              camShake = Math.min(0.45, impactSpeed * 0.025);
+              conanAudio.playObjectionSlam();
+              const burstKind =
+                carSurface === 'SNOW'
+                  ? 'SNOW'
+                  : carSurface === 'MUD'
+                    ? 'MUD'
+                    : carSurface === 'ROCK'
+                      ? 'ROCK'
+                      : 'DIRT';
+              for (let k = 0; k < 4; k++) {
+                spawnRearSmoke(
+                  st.carX + (Math.random() - 0.5) * 2.2,
+                  st.carZ + (Math.random() - 0.5) * 2.2,
+                  st.carYaw,
+                  burstKind
+                );
+              }
+            }
+          }
+        }
+
+        prevCarGroundY = groundY;
+        const hFront = world.getGroundHeight(st.carX + nFwdX * 1.7, st.carZ + nFwdZ * 1.7);
+        const hBack = world.getGroundHeight(st.carX - nFwdX * 1.7, st.carZ - nFwdZ * 1.7);
+        const hRight = world.getGroundHeight(st.carX + nRightX * 0.95, st.carZ + nRightZ * 0.95);
+        const hLeft = world.getGroundHeight(st.carX - nRightX * 0.95, st.carZ - nRightZ * 0.95);
+        const targetPitch = isCarAirborne
+          ? THREE.MathUtils.clamp(-carVelY * 0.032, -0.25, 0.25)
+          : -Math.atan2(hFront - hBack, 3.4);
+        const targetRoll = isCarAirborne ? 0 : Math.atan2(hRight - hLeft, 1.9);
+
+        // Side-slope lateral slip & rollover warning when side tilt exceeds ~18 deg
+        isRollRisk = !isCarAirborne && Math.abs(targetRoll) > 0.31;
+        if (!isCarAirborne && Math.abs(targetRoll) > 0.2) {
+          const slideMag = Math.sin(targetRoll) * (is4wd ? 3.2 : 6.2) * dt;
+          st.velX += nRightX * -slideMag;
+          st.velZ += nRightZ * -slideMag;
+        }
+
+        // Real-time spring-damper ODE driven by terrain bumps & landing compressions
+        const speedNorm = Math.min(1, totalSpeed / 18);
+        const bumpImpulse =
+          !isCarAirborne && isOffroad
+            ? -(groundDeltaY * 15.0 + Math.sin(elapsed * 22) * roughness * speedNorm * 1.65) *
+              suspSpecs.bumpTransmission
+            : 0;
+        const crossAxleRoll =
+          !isCarAirborne && isOffroad
+            ? ((hRight - hLeft) * 2.3 + Math.cos(elapsed * 16) * roughness * speedNorm * 0.52) *
+              suspSpecs.bumpTransmission
+            : 0;
+        const frontBackKick =
+          !isCarAirborne && isOffroad
+            ? ((hFront - hBack) * -1.45) * suspSpecs.bumpTransmission * speedNorm
+            : 0;
+
+        if (suspTestBounceRef.current > 0) {
+          suspVel -= 4.2 * suspTestBounceRef.current;
+          suspPitchVel += 0.95 * suspTestBounceRef.current;
+          suspRollVel -= 0.78 * suspTestBounceRef.current;
+          suspTestBounceRef.current = 0;
+        }
+
+        const suspForce = -suspSpecs.springK * suspOffset - suspSpecs.dampC * suspVel + bumpImpulse;
+        suspVel += suspForce * dt;
+        suspOffset += suspVel * dt;
+
+        // Check suspension bottom-out & low-lift belly scrape on harsh rocks/moguls!
+        bellyScrapeTimer = Math.max(0, bellyScrapeTimer - dt);
+        scrapeAudioCooldown = Math.max(0, scrapeAudioCooldown - dt);
+        const hitBumpStop = suspOffset < -suspSpecs.maxTravelUnits;
+        const lowBellyScrape =
+          !isCarAirborne &&
+          isOffroad &&
+          totalSpeed > 5.5 &&
+          roughness > suspSpecs.clearanceThreshold &&
+          (Math.abs(groundDeltaY) > 0.09 || hitBumpStop);
+
+        if (lowBellyScrape) {
+          bellyScrapeTimer = 0.45;
+          camShake = Math.max(camShake, 0.16);
+          st.velX *= 1 - Math.min(0.45, dt * 3.8);
+          st.velZ *= 1 - Math.min(0.45, dt * 3.8);
+          if (scrapeAudioCooldown <= 0) {
+            conanAudio.playObjectionSlam();
+            scrapeAudioCooldown = 0.48;
+          }
+        }
+        if (suspOffset < -suspSpecs.maxTravelUnits) {
+          suspOffset = -suspSpecs.maxTravelUnits;
+          if (suspVel < 0) suspVel = -suspVel * 0.25;
+        } else if (suspOffset > suspSpecs.maxTravelUnits) {
+          suspOffset = suspSpecs.maxTravelUnits;
+          if (suspVel > 0) suspVel = -suspVel * 0.25;
+        }
+
+        const pitchForce = -suspSpecs.springK * 0.65 * suspPitch - suspSpecs.dampC * 0.85 * suspPitchVel + frontBackKick;
+        suspPitchVel += pitchForce * dt;
+        suspPitch = THREE.MathUtils.clamp(suspPitch + suspPitchVel * dt, -0.22, 0.22);
+
+        const rollForce = -suspSpecs.springK * 0.55 * suspRoll - suspSpecs.dampC * 0.8 * suspRollVel + crossAxleRoll;
+        suspRollVel += rollForce * dt;
+        suspRoll = THREE.MathUtils.clamp(suspRoll + suspRollVel * dt, -0.25, 0.25);
+
         const slipRad = totalSpeed > 5 ? Math.atan2(newLat, Math.max(3, Math.abs(newFwd))) : 0;
         const slipDeg = Math.abs(THREE.MathUtils.radToDeg(slipRad));
-        isDriftingNow = totalSpeed > 10 && (slipDeg >= 10 || wantsDrift);
+        isDriftingNow = !isCarAirborne && totalSpeed > 9 && (slipDeg >= 10 || wantsDrift);
 
-        if (isDriftingNow) {
-          st.nitro = Math.min(100, st.nitro + 12 * dt);
+        const kicksDust = !isCarAirborne && isOffroad && totalSpeed > 4.0;
+        if (isDriftingNow || kicksDust) {
+          if (isDriftingNow) st.nitro = Math.min(100, st.nitro + 12 * dt);
           smokeCooldown -= dt;
           skidCooldown -= dt;
           const cosY = Math.cos(st.carYaw);
           const sinY = Math.sin(st.carYaw);
+          const sprayKind =
+            carSurface === 'SNOW'
+              ? 'SNOW'
+              : carSurface === 'MUD'
+                ? 'MUD'
+                : carSurface === 'ROCK'
+                  ? 'ROCK'
+                  : isOffroad
+                    ? 'DIRT'
+                    : 'SMOKE';
           for (const lx of [-playerCar.rearTrackHalfW, playerCar.rearTrackHalfW]) {
             const wx = st.carX + lx * cosY + playerCar.rearAxleZ * sinY;
             const wz = st.carZ - lx * sinY + playerCar.rearAxleZ * cosY;
-            if (smokeCooldown <= 0) spawnRearSmoke(wx, wz, st.carYaw);
-            if (skidCooldown <= 0) {
+            if (smokeCooldown <= 0) spawnRearSmoke(wx, wz, st.carYaw, sprayKind);
+            if (isDriftingNow && skidCooldown <= 0) {
               const skid = skidMeshes[skidCursor];
               skidCursor = (skidCursor + 1) % skidMeshes.length;
-              skid.position.set(wx, 0.04, wz);
+              skid.position.set(wx, world.getGroundHeight(wx, wz) + 0.05, wz);
               skid.rotation.z = -Math.atan2(st.velX, st.velZ);
               skid.visible = true;
             }
           }
-          if (smokeCooldown <= 0) smokeCooldown = 0.05;
+          if (smokeCooldown <= 0) smokeCooldown = isOffroad ? 0.036 : 0.05;
           if (skidCooldown <= 0) skidCooldown = 0.036;
         } else if (!usingNitro) {
           st.nitro = Math.min(100, st.nitro + 7 * dt);
         }
 
-        playerCar.root.position.set(st.carX, 0, st.carZ);
+        playerCar.root.rotation.order = 'YXZ';
+        playerCar.root.position.set(st.carX, carPosY, st.carZ);
         playerCar.root.rotation.y = st.carYaw;
+        playerCar.root.rotation.x = THREE.MathUtils.damp(playerCar.root.rotation.x, targetPitch, isCarAirborne ? 4 : 10, dt);
+        playerCar.root.rotation.z = THREE.MathUtils.damp(playerCar.root.rotation.z, targetRoll, isCarAirborne ? 4 : 10, dt);
+        playerCar.bodyGroup.position.y = suspSpecs.liftUnits + suspOffset;
         playerCar.update(
           newFwd,
           st.steerVisual,
           usingNitro,
           (inp.backward || inp.drift) && totalSpeed > 2,
           dt,
-          slipRad
+          slipRad,
+          suspPitch,
+          suspRoll
         );
         displayKmh = Math.round((totalSpeed / maxPhysSpeed) * carStats.topSpeedKmh);
 
-        // Chase / Hood Camera for Driving
+        // Decay landing/scrape camera shake
+        camShake = Math.max(0, camShake - dt * 1.15);
+        const shakeX = camShake > 0 ? (Math.random() - 0.5) * camShake : 0;
+        const shakeY = camShake > 0 ? (Math.random() - 0.5) * camShake : 0;
+
+        // Chase / Hood Camera for Driving (tracks airborne jumps smoothly!)
         const velYaw = totalSpeed > 5 ? Math.atan2(st.velX, st.velZ) : st.carYaw;
         let camDiff = ((velYaw - st.carYaw + Math.PI) % (Math.PI * 2)) - Math.PI;
         if (camDiff < -Math.PI) camDiff += Math.PI * 2;
@@ -1474,12 +2201,27 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
 
         if (isFirstPersonRef.current) {
           _vHoodWorld.copy(playerCar.hoodCamOffset).applyAxisAngle(_yAxis, st.carYaw);
-          camera.position.set(st.carX + _vHoodWorld.x, _vHoodWorld.y, st.carZ + _vHoodWorld.z);
-          camera.lookAt(st.carX + nFwdX * 26, 1.05, st.carZ + nFwdZ * 26);
+          camera.position.set(
+            st.carX + _vHoodWorld.x + shakeX * 0.4,
+            carPosY + _vHoodWorld.y + suspSpecs.liftUnits + suspOffset * 0.85 + shakeY * 0.4,
+            st.carZ + _vHoodWorld.z
+          );
+          camera.lookAt(
+            st.carX + nFwdX * 26,
+            carPosY + 1.05 + suspSpecs.liftUnits - targetPitch * 14,
+            st.carZ + nFwdZ * 26
+          );
         } else {
-          const dist = usingNitro ? 7.8 : 6.9;
-          _vDesiredCam.set(st.carX - cFwdX * dist, 2.85, st.carZ - cFwdZ * dist);
-          _vDesiredLook.set(st.carX + cFwdX * 6, 1.1, st.carZ + cFwdZ * 6);
+          const dist = usingNitro ? 8.1 : isCarAirborne ? 8.6 : 7.3;
+          const rawCamX = st.carX - cFwdX * dist;
+          const rawCamZ = st.carZ - cFwdZ * dist;
+          const minCamY = world.getGroundHeight(rawCamX, rawCamZ) + 1.55;
+          _vDesiredCam.set(
+            rawCamX + shakeX,
+            Math.max(carPosY + 3.25 + suspSpecs.liftUnits * 0.5 + shakeY, minCamY),
+            rawCamZ
+          );
+          _vDesiredLook.set(st.carX + cFwdX * 6, carPosY + 1.2 + suspSpecs.liftUnits * 0.6, st.carZ + cFwdZ * 6);
           st.camPos.lerp(_vDesiredCam, Math.min(1, dt * 8.5));
           st.camLook.lerp(_vDesiredLook, Math.min(1, dt * 11));
           camera.position.copy(st.camPos);
@@ -1489,8 +2231,38 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
         // ============================================================
         // ON-FOOT WALKING & SPRINTING AS 3D DETECTIVE
         // ============================================================
-        // Subtle idle wheel update for parked car
-        playerCar.update(0, 0.15, false, false, dt, 0);
+        // Live-preview lifted coilover suspension & bounce test on parked car!
+        const parkedSpecs = computeSuspensionSpecs(suspensionConfigRef.current);
+        if (suspTestBounceRef.current > 0) {
+          suspVel -= 4.2 * suspTestBounceRef.current;
+          suspPitchVel += 0.85 * suspTestBounceRef.current;
+          suspRollVel -= 0.9 * suspTestBounceRef.current;
+          suspTestBounceRef.current = 0;
+        }
+        suspVel += (-parkedSpecs.springK * suspOffset - parkedSpecs.dampC * suspVel) * dt;
+        suspOffset = THREE.MathUtils.clamp(
+          suspOffset + suspVel * dt,
+          -parkedSpecs.maxTravelUnits,
+          parkedSpecs.maxTravelUnits
+        );
+        suspPitchVel += (-parkedSpecs.springK * 0.6 * suspPitch - parkedSpecs.dampC * 0.8 * suspPitchVel) * dt;
+        suspPitch = THREE.MathUtils.clamp(suspPitch + suspPitchVel * dt, -0.15, 0.15);
+        suspRollVel += (-parkedSpecs.springK * 0.55 * suspRoll - parkedSpecs.dampC * 0.75 * suspRollVel) * dt;
+        suspRoll = THREE.MathUtils.clamp(suspRoll + suspRollVel * dt, -0.18, 0.18);
+        prevCarGroundY = world.getGroundHeight(st.carX, st.carZ);
+        carPosY = prevCarGroundY;
+        carVelY = 0;
+        isCarAirborne = false;
+        isRollRisk = false;
+        currentGradePct = 0;
+        bellyScrapeTimer = 0;
+        currentGearLabel = 'N';
+        currentRpm = 850;
+        camShake = 0;
+
+        playerCar.root.position.y = prevCarGroundY;
+        playerCar.bodyGroup.position.y = parkedSpecs.liftUnits + suspOffset;
+        playerCar.update(0, 0.15, false, false, dt, 0, suspPitch, suspRoll);
 
         const moveFwd = (inp.forward ? 1 : 0) - (inp.backward ? 1 : 0);
         const turnOrStrafe = (inp.left ? 1 : 0) - (inp.right ? 1 : 0);
@@ -1512,11 +2284,12 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
           st.playerX = safe.x;
           st.playerZ = safe.z;
           st.playerYaw = st.camOrbitYaw;
+          const walkGroundY = world.getGroundHeight(st.playerX, st.playerZ);
           detective.root.visible = false;
-          camera.position.set(st.playerX, detective.eyeHeight, st.playerZ);
+          camera.position.set(st.playerX, walkGroundY + detective.eyeHeight, st.playerZ);
           camera.lookAt(
             st.playerX + _vFwd.x * 16,
-            detective.eyeHeight - 0.12,
+            walkGroundY + detective.eyeHeight - 0.12,
             st.playerZ + _vFwd.z * 16
           );
           displayKmh = Math.round(Math.abs(moveFwd) * speed * 3.6);
@@ -1555,20 +2328,22 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
             displayKmh = Math.round(walkSpeed * 3.6);
           }
 
+          const walkGroundY = world.getGroundHeight(st.playerX, st.playerZ);
           detective.root.visible = true;
-          detective.root.position.set(st.playerX, 0, st.playerZ);
+          detective.root.position.set(st.playerX, walkGroundY, st.playerZ);
           detective.root.rotation.y = st.playerYaw;
           detective.updateWalk(speedNorm, elapsed, dt);
 
           const camDist = 4.6;
           const horizDist = camDist * Math.cos(st.camOrbitPitch);
-          const camH = 1.15 + camDist * Math.sin(st.camOrbitPitch);
-          _vDesiredCam.set(
-            st.playerX - Math.sin(st.camOrbitYaw) * horizDist,
-            camH,
-            st.playerZ - Math.cos(st.camOrbitYaw) * horizDist
+          const rawCamX = st.playerX - Math.sin(st.camOrbitYaw) * horizDist;
+          const rawCamZ = st.playerZ - Math.cos(st.camOrbitYaw) * horizDist;
+          const camH = Math.max(
+            walkGroundY + 1.15 + camDist * Math.sin(st.camOrbitPitch),
+            world.getGroundHeight(rawCamX, rawCamZ) + 1.25
           );
-          _vDesiredLook.set(st.playerX, 1.05, st.playerZ);
+          _vDesiredCam.set(rawCamX, camH, rawCamZ);
+          _vDesiredLook.set(st.playerX, walkGroundY + 1.05, st.playerZ);
           st.camPos.lerp(_vDesiredCam, Math.min(1, dt * 10));
           st.camLook.lerp(_vDesiredLook, Math.min(1, dt * 14));
           camera.position.copy(st.camPos);
@@ -1603,6 +2378,11 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
             st.indoorZ,
             st.indoorInterior.interactables
           );
+          const rest = st.indoorInterior.restaurant;
+          const seatedSeatObj =
+            seatedSeatIdRef.current && rest
+              ? rest.seats.find((s) => s.id === seatedSeatIdRef.current) || null
+              : null;
           setHud({
             isDriving: false,
             speedKmh: displayKmh,
@@ -1611,13 +2391,20 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
             nearCar: false,
             nearestLandmark: null,
             nearestFestivalStall: null,
+            nearestSportSpot: null,
             nearestHouse: null,
             insideHouse: st.insideHouse,
             indoorInteractables: st.indoorInterior.interactables,
             nearestInteractable,
             indoorHalfW: st.indoorInterior.halfW,
             indoorHalfD: st.indoorInterior.halfD,
+            seatedSeatLabel: seatedSeatObj?.label || null,
+            waiterStage: rest?.stage || 'IDLE',
+            orderedDishName: rest?.activeDish?.name || null,
+            restaurantStaffLabel: rest?.staffLabel || '',
+            restaurantNpcCount: rest?.npcNames.length || 0,
             nearestNpc: null,
+            chasingNpcCount: 0,
             npcRadarPoints: [],
             playerX: st.indoorX,
             playerZ: st.indoorZ,
@@ -1625,7 +2412,17 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
             carX: st.carX,
             carZ: st.carZ,
             landmarks: world.landmarks,
+            sportSpots: world.sportSpots,
             steerVisual: 0,
+            altitudeM: 0,
+            groundSurface: 'ROAD',
+            gradePct: 0,
+            bellyScrape: false,
+            isAirborne: false,
+            isRollRisk: false,
+            gearLabel: 'N',
+            rpm: 850,
+            is4wd: is4wdLockRef.current,
           });
         } else {
           const refX = st.isDriving ? st.carX : st.playerX;
@@ -1633,6 +2430,7 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
           const nearCar = !st.isDriving && Math.hypot(st.playerX - st.carX, st.playerZ - st.carZ) <= 5.5;
           const nearestLandmark = findNearestLandmark(refX, refZ);
           const nearestFestivalStall = findNearestFestivalStall(refX, refZ);
+          const nearestSportSpot = findNearestSportSpot(refX, refZ);
           const nearestHouse = findNearestHouse(refX, refZ);
           const nearestNpc = npcSystem.findNearestNpc(refX, refZ);
 
@@ -1644,13 +2442,20 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
             nearCar,
             nearestLandmark,
             nearestFestivalStall,
+            nearestSportSpot,
             nearestHouse,
             insideHouse: null,
             indoorInteractables: [],
             nearestInteractable: null,
             indoorHalfW: 7,
             indoorHalfD: 6,
+            seatedSeatLabel: null,
+            waiterStage: 'IDLE',
+            orderedDishName: null,
+            restaurantStaffLabel: '',
+            restaurantNpcCount: 0,
             nearestNpc,
+            chasingNpcCount: npcSystem.getChasingCount(),
             npcRadarPoints: npcSystem.getNpcRadarPoints(),
             playerX: st.playerX,
             playerZ: st.playerZ,
@@ -1658,9 +2463,66 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
             carX: st.carX,
             carZ: st.carZ,
             landmarks: world.landmarks,
+            sportSpots: world.sportSpots,
             steerVisual: currentSteerInput,
+            altitudeM: Math.round(world.getGroundHeight(refX, refZ)),
+            groundSurface: world.getGroundSurface(refX, refZ),
+            gradePct: st.isDriving ? currentGradePct : 0,
+            bellyScrape: bellyScrapeTimer > 0,
+            isAirborne: isCarAirborne,
+            isRollRisk,
+            gearLabel: currentGearLabel,
+            rpm: currentRpm,
+            is4wd: is4wdLockRef.current,
           });
         }
+
+        // Project active 3D speech bubbles (player + nearby NPCs) to screen space
+        const cw = container.clientWidth || 960;
+        const ch = container.clientHeight || 560;
+        const nextBubbles: Array<{
+          id: string;
+          text: string;
+          left: number;
+          top: number;
+          tone: 'player' | 'angry' | 'happy' | 'info';
+        }> = [];
+        const proj = new THREE.Vector3();
+        const pushProjected = (
+          id: string,
+          text: string,
+          wx: number,
+          wy: number,
+          wz: number,
+          tone: 'player' | 'angry' | 'happy' | 'info'
+        ) => {
+          proj.set(wx, wy, wz).project(camera);
+          if (proj.z >= -1 && proj.z <= 1) {
+            const left = (proj.x * 0.5 + 0.5) * cw;
+            const top = (-proj.y * 0.5 + 0.5) * ch;
+            if (left >= 20 && left <= cw - 20 && top >= 20 && top <= ch - 40) {
+              nextBubbles.push({ id, text, left, top, tone });
+            }
+          }
+        };
+        if (playerBubbleRef.current.timer > 0) {
+          const px = st.insideHouse ? st.indoorX : st.isDriving ? st.carX : st.playerX;
+          const pz = st.insideHouse ? st.indoorZ : st.isDriving ? st.carZ : st.playerZ;
+          pushProjected(
+            'PLAYER_EMOTE',
+            playerBubbleRef.current.text,
+            px,
+            st.isDriving ? 2.15 : 2.38,
+            pz,
+            playerBubbleRef.current.tone
+          );
+        }
+        if (!st.insideHouse) {
+          for (const nb of npcSystem.getSpeechBubbles()) {
+            pushProjected(nb.id, nb.text, nb.x, nb.y, nb.z, nb.tone);
+          }
+        }
+        setScreenBubbles(nextBubbles);
       }
 
       renderer.render(scene, camera);
@@ -1764,6 +2626,53 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
                     : selectedCar.name
                   : `${activeCharacterName} (Đi Bộ)`}
             </div>
+            {!hud.insideHouse && (hud.altitudeM >= 1 || hud.groundSurface !== 'ROAD' || hud.bellyScrape) && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono tabular-nums font-bold text-amber-300 mt-0.5">
+                <span>
+                  {hud.altitudeM}m ·{' '}
+                  {hud.groundSurface === 'SNOW'
+                    ? 'TUYẾT ĐỈNH'
+                    : hud.groundSurface === 'MUD'
+                      ? 'BÙN LẦY'
+                      : hud.groundSurface === 'ROCK'
+                        ? 'ĐÈO ĐÁ'
+                        : hud.groundSurface === 'DIRT'
+                          ? 'ĐÈO ĐẤT'
+                          : 'ĐƯỜNG PHỐ'}
+                </span>
+                {hud.isDriving && (
+                  <>
+                    <span className="text-sky-300">
+                      {hud.gearLabel} · {hud.rpm} RPM
+                    </span>
+                    <span className={hud.is4wd ? 'text-emerald-300' : 'text-slate-400'}>
+                      {hud.is4wd ? '4WD LOCK' : '2WD'}
+                    </span>
+                  </>
+                )}
+                {hud.isDriving && Math.abs(hud.gradePct) >= 3 && (
+                  <span className="text-orange-300">
+                    Dốc {hud.gradePct > 0 ? `+${hud.gradePct}` : hud.gradePct}%
+                  </span>
+                )}
+                <span className="text-cyan-300">Gầm +{suspensionConfig.liftCm}cm</span>
+                {hud.isAirborne && (
+                  <span className="px-1.5 rounded bg-sky-500 text-slate-950 font-black">
+                    BAY!
+                  </span>
+                )}
+                {hud.isRollRisk && (
+                  <span className="px-1.5 rounded bg-orange-500 text-slate-950 font-black">
+                    NGHIÊNG!
+                  </span>
+                )}
+                {hud.bellyScrape && (
+                  <span className="px-1.5 rounded bg-red-600 text-white font-black">
+                    CẠ GẦM!
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -1835,6 +2744,59 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
             )}
           </div>
         )}
+
+        {/* Gesture / Kí hiệu Emote Bar (Hotkeys 1-5 & X) */}
+        <div className="pointer-events-auto bg-slate-950/92 border border-slate-700/80 rounded-xl p-1.5 shadow-xl space-y-1 max-w-[300px]">
+          <div className="flex items-center justify-between gap-2 px-1 text-[10px] font-bold text-slate-300">
+            <span>Kí Hiệu (1-5 / X)</span>
+            {hud.chasingNpcCount > 0 && (
+              <span className="text-rose-300 font-mono tabular-nums">
+                Bị {hud.chasingNpcCount} NPC dí!
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {(
+              [
+                { id: 'WAVE', label: '1 Chào', cls: 'bg-slate-900 hover:bg-slate-800 text-slate-100 border-slate-700' },
+                { id: 'PEACE', label: '2 Peace', cls: 'bg-slate-900 hover:bg-slate-800 text-sky-200 border-slate-700' },
+                { id: 'FLEX', label: '3 Flex', cls: 'bg-slate-900 hover:bg-slate-800 text-amber-200 border-slate-700' },
+                { id: 'TAUNT_CHAN', label: '4 Chan bố mày!', cls: 'bg-rose-600 hover:bg-rose-500 text-white border-rose-300' },
+                { id: 'SORRY', label: '5 Xin lỗi', cls: 'bg-emerald-950/90 hover:bg-emerald-900 text-emerald-200 border-emerald-500/50' },
+              ] as const
+            ).map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => actionsRef.current.performGesture(g.id)}
+                className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-colors cursor-pointer whitespace-nowrap active:scale-95 ${g.cls}`}
+              >
+                {g.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Screen-Projected 3D Comic Speech Bubbles */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden z-20">
+        {screenBubbles.map((b) => (
+          <div
+            key={b.id}
+            className={`absolute -translate-x-1/2 -translate-y-full px-2.5 py-1 rounded-xl text-[11px] font-black whitespace-nowrap shadow-xl border ${
+              b.tone === 'angry'
+                ? 'bg-rose-600 text-white border-yellow-300'
+                : b.tone === 'happy'
+                  ? 'bg-emerald-600 text-white border-emerald-200'
+                  : b.tone === 'player'
+                    ? 'bg-sky-600 text-white border-sky-200'
+                    : 'bg-slate-900/95 text-slate-100 border-slate-600'
+            }`}
+            style={{ left: b.left, top: b.top }}
+          >
+            {b.text}
+          </div>
+        ))}
       </div>
 
       {/* Top-Right Compact Status & Camera/Fullscreen Controls */}
@@ -1866,6 +2828,42 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
             >
               <DoorOpen className="w-3.5 h-3.5" />
               <span>Ra Ngoài Phố</span>
+            </button>
+          )}
+
+          {hud.isDriving && !hud.insideHouse && (
+            <button
+              onClick={() =>
+                setIs4wdLock((v) => {
+                  const next = !v;
+                  is4wdLockRef.current = next;
+                  conanAudio.playTick(next);
+                  return next;
+                })
+              }
+              className={`flex items-center gap-1 px-2.5 py-2 rounded-xl border font-black text-[11px] shadow-lg cursor-pointer active:scale-95 ${
+                is4wdLock
+                  ? 'bg-emerald-600 text-white border-emerald-300'
+                  : 'bg-slate-950/90 hover:bg-slate-800 text-slate-300 border-slate-700'
+              }`}
+              title="Bật/tắt Khóa vi sai 4WD Low (Phím L)"
+            >
+              <span>{is4wdLock ? '4WD LOCK' : '2WD'}</span>
+            </button>
+          )}
+
+          {!hud.insideHouse && (
+            <button
+              onClick={() => setShowSuspensionPanel((v) => !v)}
+              className={`flex items-center gap-1 px-2.5 py-2 rounded-xl border font-black text-[11px] shadow-lg cursor-pointer active:scale-95 ${
+                showSuspensionPanel
+                  ? 'bg-amber-500 text-slate-950 border-amber-300'
+                  : 'bg-slate-950/90 hover:bg-slate-800 text-amber-300 border-amber-500/50'
+              }`}
+              title="Độ bộ giảm xóc 4×4 (Phím U)"
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              <span>Giảm Xóc</span>
             </button>
           )}
 
@@ -1933,6 +2931,18 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
         </div>
       </div>
 
+      {/* Live Floating Shock Absorber Tuning Panel */}
+      {showSuspensionPanel && !hud.insideHouse && (
+        <div className="absolute top-24 right-3 z-30 pointer-events-none">
+          <SuspensionTuningPanel
+            config={suspensionConfig}
+            onChange={handleSuspensionChange}
+            onTestBounce={handleTestBounce}
+            onClose={() => setShowSuspensionPanel(false)}
+          />
+        </div>
+      )}
+
       {/* Interactive Toast */}
       {toastMsg && (
         <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-xl bg-slate-950/95 border border-amber-400/70 text-amber-200 text-xs font-bold shadow-2xl pointer-events-none">
@@ -1983,27 +2993,59 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
       <div className="absolute bottom-28 sm:bottom-24 left-1/2 -translate-x-1/2 flex flex-wrap items-center justify-center gap-2.5 z-20 pointer-events-auto">
         {hud.insideHouse ? (
           <>
-            {hud.nearestInteractable && (
-              <button
-                onClick={() => actionsRef.current.interactIndoors()}
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-xl border font-black text-xs uppercase tracking-wide shadow-2xl cursor-pointer active:scale-95 ${
-                  hud.nearestInteractable.kind === 'EXIT'
-                    ? 'bg-emerald-600 hover:bg-emerald-500 border-emerald-300 text-white'
-                    : 'bg-amber-500 hover:bg-amber-400 border-amber-200 text-slate-950'
-                }`}
-              >
-                <DoorOpen className="w-4 h-4" />
-                <span>{hud.nearestInteractable.label} (Phím F)</span>
-              </button>
+            {hud.restaurantNpcCount > 0 && hud.waiterStage === 'ORDERED_WAIT_SEAT' && !hud.seatedSeatLabel && (
+              <div className="px-3.5 py-2 rounded-xl bg-amber-950/95 border border-amber-400 text-amber-200 text-xs font-bold shadow-xl">
+                Ngồi vào bàn trống (F) để {hud.restaurantStaffLabel} mang {hud.orderedDishName} tới!
+              </div>
             )}
-            {(!hud.nearestInteractable || hud.nearestInteractable.kind !== 'EXIT') && (
-              <button
-                onClick={() => actionsRef.current.exitHouse3D()}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900/95 hover:bg-slate-800 border border-slate-600 text-slate-200 font-black text-xs uppercase tracking-wide shadow-2xl cursor-pointer active:scale-95"
-              >
-                <DoorOpen className="w-4 h-4 text-emerald-400" />
-                <span>Ra Ngoài Phố (Phím V)</span>
-              </button>
+            {hud.seatedSeatLabel ? (
+              <>
+                {hud.waiterStage === 'SERVED_READY' ? (
+                  <button
+                    onClick={() => actionsRef.current.interactIndoors()}
+                    className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 border border-amber-200 text-slate-950 font-black text-xs uppercase tracking-wide shadow-2xl cursor-pointer active:scale-95"
+                  >
+                    <span>Ăn {hud.orderedDishName} (Phím F)</span>
+                  </button>
+                ) : hud.waiterStage === 'WAITER_DELIVERING' || hud.waiterStage === 'SERVING_DROP' ? (
+                  <div className="px-4 py-2.5 rounded-xl bg-sky-950/95 border border-sky-400 text-sky-200 font-bold text-xs shadow-2xl">
+                    {hud.restaurantStaffLabel} đang mang {hud.orderedDishName} tới bàn...
+                  </div>
+                ) : null}
+                <button
+                  onClick={() => actionsRef.current.standUpFromSeat()}
+                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900/95 hover:bg-slate-800 border border-slate-600 text-slate-200 font-black text-xs uppercase tracking-wide shadow-2xl cursor-pointer active:scale-95"
+                >
+                  <span>Đứng dậy khỏi {hud.seatedSeatLabel} (V)</span>
+                </button>
+              </>
+            ) : (
+              <>
+                {hud.nearestInteractable && (
+                  <button
+                    onClick={() => actionsRef.current.interactIndoors()}
+                    className={`flex items-center gap-2 px-4 py-2.5 rounded-xl border font-black text-xs uppercase tracking-wide shadow-2xl cursor-pointer active:scale-95 ${
+                      hud.nearestInteractable.kind === 'EXIT'
+                        ? 'bg-emerald-600 hover:bg-emerald-500 border-emerald-300 text-white'
+                        : hud.nearestInteractable.kind === 'SEAT'
+                          ? 'bg-sky-500 hover:bg-sky-400 border-sky-200 text-slate-950'
+                          : 'bg-amber-500 hover:bg-amber-400 border-amber-200 text-slate-950'
+                    }`}
+                  >
+                    <DoorOpen className="w-4 h-4" />
+                    <span>{hud.nearestInteractable.label} (Phím F)</span>
+                  </button>
+                )}
+                {(!hud.nearestInteractable || hud.nearestInteractable.kind !== 'EXIT') && (
+                  <button
+                    onClick={() => actionsRef.current.exitHouse3D()}
+                    className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900/95 hover:bg-slate-800 border border-slate-600 text-slate-200 font-black text-xs uppercase tracking-wide shadow-2xl cursor-pointer active:scale-95"
+                  >
+                    <DoorOpen className="w-4 h-4 text-emerald-400" />
+                    <span>Ra Ngoài Phố (Phím V)</span>
+                  </button>
+                )}
+              </>
             )}
           </>
         ) : (
@@ -2056,7 +3098,17 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
               </button>
             )}
 
-            {hud.nearestLandmark && !hud.nearestFestivalStall && (
+            {hud.nearestSportSpot && (
+              <button
+                onClick={() => actionsRef.current.playNearestSportGame()}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 border border-emerald-300 text-white font-black text-xs uppercase tracking-wide shadow-2xl cursor-pointer active:scale-95"
+              >
+                <Trophy className="w-4 h-4" />
+                <span>Thi Đấu {hud.nearestSportSpot.name} (Phím F)</span>
+              </button>
+            )}
+
+            {hud.nearestLandmark && !hud.nearestFestivalStall && !hud.nearestSportSpot && (
               <button
                 onClick={() => actionsRef.current.enterNearestLandmark()}
                 className={`flex items-center gap-2 px-4 py-2.5 rounded-xl border text-white font-black text-xs uppercase tracking-wide shadow-2xl cursor-pointer active:scale-95 ${
@@ -2213,6 +3265,65 @@ export const OpenWorldView: React.FC<OpenWorldViewProps> = ({
             showToast(`${label}: +${coinsGain} Xu Conan & +${energyGain}% Thể lực!`);
           }}
         />
+      )}
+
+      {activeSportGame && (
+        <SportsGamesModal
+          initialSport={activeSportGame}
+          onClose={() => setActiveSportGame(null)}
+          onReward={(coinsGain, energyGain, label) => {
+            onNpcRewardRef.current?.(coinsGain, energyGain, label);
+            showToast(`${label}: +${coinsGain} Xu Conan & +${energyGain}% Thể lực!`);
+          }}
+        />
+      )}
+
+      {restaurantMenuState && (
+        <div className="fixed inset-0 z-50 bg-slate-950/85 flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-slate-900 border border-amber-500/50 rounded-2xl shadow-2xl overflow-hidden">
+            <div className="px-4 py-3 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-white truncate">
+                  Thực Đơn {restaurantMenuState.houseName}
+                </h3>
+                <p className="text-[11px] text-amber-300 truncate">
+                  Chọn món để {restaurantMenuState.staffLabel} bưng tới bàn ngồi
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRestaurantMenuState(null)}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                aria-label="Đóng thực đơn"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 space-y-2.5 max-h-[360px] overflow-y-auto">
+              {restaurantMenuState.items.map((dish) => (
+                <button
+                  key={dish.id}
+                  type="button"
+                  onClick={() => actionsRef.current.selectRestaurantDish(dish)}
+                  className="w-full flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 hover:border-amber-400/70 text-left transition-colors cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white truncate">{dish.name}</div>
+                    <div className="text-[11px] text-emerald-300 mt-0.5">
+                      Phục vụ tại bàn · +{dish.energy}% Thể lực
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-bold shrink-0">
+                    Gọi món
+                  </span>
+                </button>
+              ))}
+              <p className="text-[11px] text-slate-400 pt-1">
+                Sau khi gọi món, bạn phải đi lại bàn trống và nhấn <strong className="text-white">F</strong> để ngồi xuống thì nhân viên mới đặt đồ ăn lên bàn để ăn.
+              </p>
+            </div>
+          </div>
+        </div>
       )}
 
       <EatingEffectOverlay

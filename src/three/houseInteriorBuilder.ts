@@ -10,6 +10,7 @@ export type InteriorTheme =
   | 'POLICE_HQ'
   | 'JOLLIBEE_DINER'
   | 'TOY_SHOP'
+  | 'JAPANESE_RESTAURANT'
   | 'JAPANESE_HOUSE_1F'
   | 'JAPANESE_HOUSE_2F';
 
@@ -20,7 +21,56 @@ export interface IndoorInteractable {
   x: number;
   z: number;
   radius: number;
-  kind: 'EXIT' | 'REST' | 'SNACK' | 'CLUE' | 'LOCATION_MENU';
+  kind: 'EXIT' | 'REST' | 'SNACK' | 'CLUE' | 'LOCATION_MENU' | 'SEAT';
+}
+
+export interface RestaurantDish {
+  id: string;
+  name: string;
+  price: number;
+  energy: number;
+  dishColor: number;
+  sideColor: number;
+  reactionLine: string;
+}
+
+export interface RestaurantSeat {
+  id: string;
+  label: string;
+  seatX: number;
+  seatZ: number;
+  seatYaw: number;
+  tableX: number;
+  tableY: number;
+  tableZ: number;
+  waiterX: number;
+  waiterZ: number;
+}
+
+export type WaiterStage =
+  | 'IDLE'
+  | 'ORDERED_WAIT_SEAT'
+  | 'WAITER_DELIVERING'
+  | 'SERVING_DROP'
+  | 'SERVED_READY';
+
+export interface IndoorRestaurantController {
+  theme: InteriorTheme;
+  staffLabel: string;
+  npcNames: string[];
+  menu: RestaurantDish[];
+  seats: RestaurantSeat[];
+  stage: WaiterStage;
+  activeDish: RestaurantDish | null;
+  activeSeatId: string | null;
+  orderDish: (dish: RestaurantDish) => void;
+  assignSeat: (seatId: string) => void;
+  consumeFood: () => RestaurantDish | null;
+  step: (
+    elapsed: number,
+    dt: number,
+    seatedSeatId: string | null
+  ) => { justPlacedFood: boolean; waiterMessage: string | null };
 }
 
 export interface BuiltHouseInterior {
@@ -33,6 +83,7 @@ export interface BuiltHouseInterior {
   spawnYaw: number;
   colliders: WorldCollider[];
   interactables: IndoorInteractable[];
+  restaurant: IndoorRestaurantController | null;
   update: (elapsed: number) => void;
   dispose: () => void;
 }
@@ -141,7 +192,8 @@ export function buildHouseInterior(
     theme === 'AGASA_LAB' ||
     theme === 'POLICE_HQ' ||
     theme === 'JOLLIBEE_DINER' ||
-    theme === 'TOY_SHOP';
+    theme === 'TOY_SHOP' ||
+    theme === 'JAPANESE_RESTAURANT';
 
   const halfW = isLargeHall ? 8.0 : 7.0;
   const halfD = isLargeHall ? 7.0 : 6.0;
@@ -171,7 +223,7 @@ export function buildHouseInterior(
           ? createTileFloorTexture('#e0f2fe', '#fef08a', maxAniso)
           : theme === 'POIROT_CAFE'
             ? createWoodPlankTexture('#7c4a2d', '#54301b', maxAniso)
-            : theme === 'KUDO_MANSION'
+            : theme === 'KUDO_MANSION' || theme === 'JAPANESE_RESTAURANT'
               ? createWoodPlankTexture('#5c361e', '#3c2110', maxAniso)
               : createWoodPlankTexture('#8c6239', '#6b4725', maxAniso)
   );
@@ -187,7 +239,7 @@ export function buildHouseInterior(
   const wallColor =
     theme === 'KUDO_MANSION'
       ? 0xe7dec8
-      : theme === 'POIROT_CAFE'
+      : theme === 'POIROT_CAFE' || theme === 'JAPANESE_RESTAURANT'
         ? 0xf3e8d2
         : theme === 'JOLLIBEE_DINER'
           ? 0xfef3c7
@@ -362,6 +414,189 @@ export function buildHouseInterior(
 
   const animatedRcCars: THREE.Mesh[] = [];
   const animatedGachaGlobes: THREE.Mesh[] = [];
+  const animatedIndoorNpcs: Array<{
+    group: THREE.Group;
+    armR: THREE.Group;
+    baseY: number;
+    baseYaw: number;
+    phase: number;
+    role: 'CHEF' | 'DINER' | 'WAITER';
+  }> = [];
+  let restaurantSeats: RestaurantSeat[] = [];
+  let restaurantMenu: RestaurantDish[] = [];
+  let restaurantNpcNames: string[] = [];
+  let restaurantWaiterHome = { x: 1.8, z: -2.2, yaw: 0 };
+  let restaurantStaffLabel = '';
+  let waiterRig: {
+    group: THREE.Group;
+    trayGroup: THREE.Group;
+    armR: THREE.Group;
+    dishMesh: THREE.Mesh;
+    sideMesh: THREE.Mesh;
+  } | null = null;
+  let tableDishGroup: THREE.Group | null = null;
+  let tableDishMain: THREE.Mesh | null = null;
+  let tableDishSide: THREE.Mesh | null = null;
+
+  const skinMat = track(new THREE.MeshStandardMaterial({ color: 0xfad3b0, roughness: 0.72 }));
+  const eyeMat = track(new THREE.MeshBasicMaterial({ color: 0x0f172a }));
+  const apronWhiteMat = track(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.85 }));
+
+  const buildIndoorNpc = (opts: {
+    x: number;
+    z: number;
+    yaw: number;
+    shirtHex: number;
+    pantsHex: number;
+    hairHex: number;
+    apron?: boolean;
+    hatHex?: number;
+    seated?: boolean;
+    role: 'CHEF' | 'DINER' | 'WAITER';
+    phase?: number;
+  }) => {
+    const g = new THREE.Group();
+    const baseY = opts.seated ? -0.32 : 0;
+    g.position.set(opts.x, baseY, opts.z);
+    g.rotation.y = opts.yaw;
+
+    const shirtMat = track(new THREE.MeshStandardMaterial({ color: opts.shirtHex, roughness: 0.78 }));
+    const pantsMat = track(new THREE.MeshStandardMaterial({ color: opts.pantsHex, roughness: 0.86 }));
+    const hairMat = track(new THREE.MeshStandardMaterial({ color: opts.hairHex, roughness: 0.82 }));
+
+    // Legs
+    for (const lx of [-0.12, 0.12]) {
+      const leg = new THREE.Mesh(unitBox, pantsMat);
+      if (opts.seated) {
+        leg.scale.set(0.16, 0.22, 0.42);
+        leg.position.set(lx, 0.48, 0.16);
+      } else {
+        leg.scale.set(0.16, 0.56, 0.18);
+        leg.position.set(lx, 0.28, 0);
+      }
+      g.add(leg);
+    }
+
+    // Torso
+    const torso = new THREE.Mesh(unitBox, shirtMat);
+    torso.scale.set(0.46, 0.58, 0.26);
+    torso.position.y = 0.86;
+    g.add(torso);
+
+    if (opts.apron) {
+      const apron = new THREE.Mesh(unitBox, apronWhiteMat);
+      apron.scale.set(0.38, 0.46, 0.05);
+      apron.position.set(0, 0.76, 0.145);
+      g.add(apron);
+    }
+
+    // Arms
+    const armL = new THREE.Mesh(unitBox, shirtMat);
+    armL.scale.set(0.12, 0.46, 0.14);
+    armL.position.set(-0.3, 0.86, opts.role === 'WAITER' ? 0.16 : 0.04);
+    if (opts.role === 'WAITER') armL.rotation.x = -0.9;
+    g.add(armL);
+
+    const armR = new THREE.Group();
+    armR.position.set(0.3, 1.06, 0);
+    const armRMesh = new THREE.Mesh(unitBox, shirtMat);
+    armRMesh.scale.set(0.12, 0.46, 0.14);
+    armRMesh.position.set(0, -0.2, opts.role === 'WAITER' ? 0.16 : 0.02);
+    if (opts.role === 'WAITER') armRMesh.rotation.x = -0.9;
+    armR.add(armRMesh);
+    g.add(armR);
+
+    // Head + Hair + Eyes
+    const head = new THREE.Mesh(track(new THREE.SphereGeometry(0.2, 12, 10)), skinMat);
+    head.position.y = 1.38;
+    const hair = new THREE.Mesh(track(new THREE.SphereGeometry(0.215, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.6)), hairMat);
+    hair.position.set(0, 1.4, -0.02);
+    const eyeL = new THREE.Mesh(track(new THREE.SphereGeometry(0.024, 6, 6)), eyeMat);
+    eyeL.position.set(-0.07, 1.38, 0.18);
+    const eyeR = eyeL.clone();
+    eyeR.position.x = 0.07;
+    g.add(head, hair, eyeL, eyeR);
+
+    if (opts.hatHex !== undefined) {
+      const hatMat = track(new THREE.MeshStandardMaterial({ color: opts.hatHex, roughness: 0.7 }));
+      const hat = new THREE.Mesh(unitCyl, hatMat);
+      hat.scale.set(0.38, 0.24, 0.38);
+      hat.position.set(0, 1.62, 0);
+      g.add(hat);
+    }
+
+    root.add(g);
+    animatedIndoorNpcs.push({
+      group: g,
+      armR,
+      baseY,
+      baseYaw: opts.yaw,
+      phase: opts.phase ?? Math.random() * 6,
+      role: opts.role,
+    });
+    return { group: g, armR };
+  };
+
+  const buildWaiterWithTray = (x: number, z: number, yaw: number, shirtHex: number, pantsHex: number, hairHex: number) => {
+    const { group, armR } = buildIndoorNpc({
+      x,
+      z,
+      yaw,
+      shirtHex,
+      pantsHex,
+      hairHex,
+      apron: true,
+      role: 'WAITER',
+      phase: 0.4,
+    });
+    const trayGroup = new THREE.Group();
+    trayGroup.position.set(0, 0.96, 0.42);
+    const trayBase = new THREE.Mesh(
+      unitCyl,
+      track(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.55 }))
+    );
+    trayBase.scale.set(0.56, 0.04, 0.56);
+    const dishMesh = new THREE.Mesh(
+      unitCyl,
+      track(new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.42 }))
+    );
+    dishMesh.scale.set(0.28, 0.14, 0.28);
+    dishMesh.position.set(-0.08, 0.09, 0);
+    const sideMesh = new THREE.Mesh(
+      unitCyl,
+      track(new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.35 }))
+    );
+    sideMesh.scale.set(0.14, 0.2, 0.14);
+    sideMesh.position.set(0.15, 0.12, 0.04);
+    trayGroup.add(trayBase, dishMesh, sideMesh);
+    trayGroup.visible = false;
+    group.add(trayGroup);
+
+    // Table-placed food group (moved onto player's table when served!)
+    tableDishGroup = new THREE.Group();
+    const tdTray = new THREE.Mesh(
+      unitBox,
+      track(new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.55 }))
+    );
+    tdTray.scale.set(0.68, 0.04, 0.48);
+    tableDishMain = new THREE.Mesh(
+      unitCyl,
+      track(new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4 }))
+    );
+    tableDishMain.scale.set(0.32, 0.15, 0.32);
+    tableDishMain.position.set(-0.1, 0.095, 0);
+    tableDishSide = new THREE.Mesh(
+      unitCyl,
+      track(new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3 }))
+    );
+    tableDishSide.scale.set(0.14, 0.22, 0.14);
+    tableDishSide.position.set(0.18, 0.13, 0.02);
+    tableDishGroup.add(tdTray, tableDishMain, tableDishSide);
+    tableDishGroup.visible = false;
+    root.add(tableDishGroup);
+
+    waiterRig = { group, trayGroup, armR, dishMesh, sideMesh };
+  };
 
   // =========================================================================
   // 3. COMPOSITE FURNITURE HELPERS (Each 3-7 Parts + AABB Collider)
@@ -551,23 +786,70 @@ export function buildHouseInterior(
     root.add(counterTop, espresso);
     addBoxCollider('POIROT_COUNTER', -4.6, -1.6, 1.4, 7.8);
 
-    // 3 Café Tables with Velvet Seating
+    // 3 Café Tables with Velvet Seating + Empty Table for Player
     addSofa(4.5, -3.5, -Math.PI / 2, 2.4);
     addTableWithTea(2.7, -3.5, 1.3, 1.8, 0.72);
     addSofa(4.5, 1.2, -Math.PI / 2, 2.4);
     addTableWithTea(2.7, 1.2, 1.3, 1.8, 0.72);
+    addSofa(-1.1, 3.0, Math.PI / 2, 2.0);
+    addTableWithTea(0.45, 3.0, 1.15, 1.35, 0.72);
     addPottedPlant(-6.8, 5.6);
     addPottedPlant(6.8, 5.6);
 
-    interactables.push({
-      id: 'POIROT_BAR',
-      label: 'Quầy Pha Chế Cafe Poirot',
-      hint: 'Uống cà phê & ăn sandwich (+18% Thể lực)',
-      x: -3.2,
-      z: -1.6,
-      radius: 2.5,
-      kind: 'SNACK',
-    });
+    // Lively Café Poirot NPCs (Amuro barista, Azusa waitress, 2 diners)
+    buildIndoorNpc({ x: -5.8, z: -2.0, yaw: Math.PI / 2, shirtHex: 0xf8fafc, pantsHex: 0x1e293b, hairHex: 0xfde047, apron: true, role: 'CHEF' });
+    buildIndoorNpc({ x: 4.5, z: -3.5, yaw: -Math.PI / 2, shirtHex: 0x475569, pantsHex: 0x1e293b, hairHex: 0x0f172a, seated: true, role: 'DINER', phase: 1.2 });
+    buildIndoorNpc({ x: 4.5, z: -2.6, yaw: -Math.PI / 2, shirtHex: 0xec4899, pantsHex: 0x334155, hairHex: 0x451a03, seated: true, role: 'DINER', phase: 2.5 });
+    restaurantWaiterHome = { x: -2.6, z: -3.2, yaw: Math.PI / 2 };
+    buildWaiterWithTray(restaurantWaiterHome.x, restaurantWaiterHome.z, restaurantWaiterHome.yaw, 0x0284c7, 0x0f172a, 0x78350f);
+    restaurantStaffLabel = 'Nhân viên Azusa';
+    restaurantNpcNames = ['Amuro Tooru', 'Azusa', 'Ông Mori', 'Khách quen'];
+    restaurantMenu = [
+      { id: 'POIROT_SANDWICH', name: 'Sandwich Ham & Phô Mai Amuro', price: 0, energy: 22, dishColor: 0xfbbf24, sideColor: 0x38bdf8, reactionLine: 'Bánh sandwich kiểu Amuro mềm thơm quá!' },
+      { id: 'POIROT_PASTA', name: 'Mỳ Ý Napolitan Chảo Nóng', price: 12, energy: 28, dishColor: 0xef4444, sideColor: 0xfef08a, reactionLine: 'Sốt cà chua đậm đà chuẩn vị Café Poirot!' },
+      { id: 'POIROT_LATTE', name: 'Cà Phê Latte & Bánh Tiramisu', price: 10, energy: 24, dishColor: 0x92400e, sideColor: 0xf8fafc, reactionLine: 'Ngụm cà phê ấm giúp đầu óc cực tỉnh táo!' },
+      { id: 'POIROT_BANHMI_CHAO', name: 'Bánh Mì Chảo Phố Cổ Đặc Biệt', price: 0, energy: 34, dishColor: 0xd97706, sideColor: 0xef4444, reactionLine: 'Bánh mì giòn rụm chấm pate trứng ốp la đỉnh chóp!' },
+      { id: 'POIROT_SALT_COFFEE', name: 'Cà Phê Muối Kem Béo Huế', price: 0, energy: 26, dishColor: 0x78350f, sideColor: 0xfef3c7, reactionLine: 'Vị mặn béo nhẹ hòa quyện cà phê cực cuốn!' },
+      { id: 'POIROT_MATCHA_CHEESE', name: 'Matcha Latte Kem Cheese Uji', price: 0, energy: 25, dishColor: 0x22c55e, sideColor: 0xf8fafc, reactionLine: 'Lớp kem cheese mặn ngọt uống kèm matcha thơm ngậy!' },
+      { id: 'POIROT_MANGO_BINGSU', name: 'Bingsu Xoài Phô Mai Tuyết', price: 0, energy: 30, dishColor: 0xfacc15, sideColor: 0xf8fafc, reactionLine: 'Mát lạnh tan ngay trong miệng giữa mùa hè Beika!' },
+    ];
+    restaurantSeats = [
+      {
+        id: 'POIROT_SEAT_1',
+        label: 'Ghế Bàn Cửa Sổ Poirot',
+        seatX: 4.45, seatZ: 1.2, seatYaw: -Math.PI / 2,
+        tableX: 2.95, tableY: 0.76, tableZ: 1.2,
+        waiterX: 1.35, waiterZ: 1.2,
+      },
+      {
+        id: 'POIROT_SEAT_2',
+        label: 'Ghế Bàn Trung Tâm Poirot',
+        seatX: -1.05, seatZ: 3.0, seatYaw: Math.PI / 2,
+        tableX: 0.2, tableY: 0.76, tableZ: 3.0,
+        waiterX: 1.65, waiterZ: 3.0,
+      },
+    ];
+
+    interactables.push(
+      {
+        id: 'POIROT_BAR',
+        label: 'Quầy Gọi Món Café Poirot',
+        hint: 'Chọn món để nhân viên Azusa mang tới bàn',
+        x: -3.2,
+        z: -1.6,
+        radius: 2.5,
+        kind: 'SNACK',
+      },
+      ...restaurantSeats.map((s) => ({
+        id: s.id,
+        label: s.label,
+        hint: 'Ngồi vào bàn để nhân viên đặt món xuống',
+        x: s.seatX,
+        z: s.seatZ,
+        radius: 2.4,
+        kind: 'SEAT' as const,
+      }))
+    );
   } else if (theme === 'SUSHI_IROHA') {
     // Hinoki Sushi Counter + Glass Display Case
     const counter = new THREE.Mesh(unitBox, lightWoodMat);
@@ -591,15 +873,59 @@ export function buildHouseInterior(
     addSofa(-4.8, 1.0, Math.PI / 2, 2.4);
     addTableWithTea(-3.0, 1.0, 1.2, 1.6, 0.52);
 
-    interactables.push({
-      id: 'SUSHI_EAT',
-      label: 'Quầy Sushi Tươi Wakita',
-      hint: 'Thưởng thức sushi cá ngừ (+20% Thể lực)',
-      x: 0,
-      z: -2.4,
-      radius: 2.6,
-      kind: 'SNACK',
-    });
+    // Lively Sushi Iroha NPCs (Chef Wakita, waiter Sato, 2 diners)
+    buildIndoorNpc({ x: 0, z: -5.0, yaw: 0, shirtHex: 0xf8fafc, pantsHex: 0x0f172a, hairHex: 0x1e293b, hatHex: 0xffffff, apron: true, role: 'CHEF' });
+    buildIndoorNpc({ x: 4.5, z: 2.35, yaw: Math.PI, shirtHex: 0x1d4ed8, pantsHex: 0x0f172a, hairHex: 0x27272a, seated: true, role: 'DINER', phase: 0.9 });
+    buildIndoorNpc({ x: -4.8, z: 0.25, yaw: Math.PI / 2, shirtHex: 0x059669, pantsHex: 0x1e293b, hairHex: 0x451a03, seated: true, role: 'DINER', phase: 2.1 });
+    restaurantWaiterHome = { x: 2.8, z: -2.2, yaw: 0 };
+    buildWaiterWithTray(restaurantWaiterHome.x, restaurantWaiterHome.z, restaurantWaiterHome.yaw, 0x1e3a8a, 0x0f172a, 0x18181b);
+    restaurantStaffLabel = 'Phục vụ Sato';
+    restaurantNpcNames = ['Đầu bếp Wakita', 'Sato', 'Khách Tatami', 'Thực khách'];
+    restaurantMenu = [
+      { id: 'SUSHI_TUNA', name: 'Set Sushi Cá Ngừ & Cá Hồi', price: 0, energy: 24, dishColor: 0xf43f5e, sideColor: 0xf8fafc, reactionLine: 'Cá tươi tan ngay trong miệng tại Sushi Iroha!' },
+      { id: 'SUSHI_EEL', name: 'Sushi Lươn Nướng Unagi', price: 15, energy: 30, dishColor: 0x92400e, sideColor: 0x22c55e, reactionLine: 'Sốt teriyaki thơm lừng khó cưỡng!' },
+      { id: 'SUSHI_MISO', name: 'Súp Miso & Trà Xanh Matcha', price: 8, energy: 20, dishColor: 0xd97706, sideColor: 0x16a34a, reactionLine: 'Súp nóng hổi ăn kèm sushi thật tuyệt!' },
+      { id: 'SUSHI_SALMON_BELLY', name: 'Sashimi Bụng Cá Hồi Béo Ngậy', price: 0, energy: 36, dishColor: 0xfb7185, sideColor: 0xfef08a, reactionLine: 'Từng lát bụng cá hồi béo mềm tươi ngon xuất sắc!' },
+      { id: 'SUSHI_DRAGON_ROLL', name: 'Cơm Cuộn Rồng Đen Sốt Cay', price: 0, energy: 32, dishColor: 0x1e293b, sideColor: 0xef4444, reactionLine: 'Vừa giòn vừa cay nhẹ, ăn một miếng là ghiền!' },
+      { id: 'SUSHI_SHRIMP_GYOZA', name: 'Há Cảo Tôm Chiên Giòn Gyoza', price: 0, energy: 28, dishColor: 0xf59e0b, sideColor: 0x84cc16, reactionLine: 'Vỏ giòn rụm, nhân tôm mọng nước thơm phức!' },
+    ];
+    restaurantSeats = [
+      {
+        id: 'SUSHI_SEAT_1',
+        label: 'Ghế Bàn Tây Sushi Iroha',
+        seatX: -4.75, seatZ: 1.55, seatYaw: Math.PI / 2,
+        tableX: -3.15, tableY: 0.56, tableZ: 1.2,
+        waiterX: -1.65, waiterZ: 1.2,
+      },
+      {
+        id: 'SUSHI_SEAT_2',
+        label: 'Đệm Tatami Đông Sushi Iroha',
+        seatX: 4.5, seatZ: 0.05, seatYaw: 0,
+        tableX: 4.5, tableY: 0.46, tableZ: 0.95,
+        waiterX: 2.8, waiterZ: 0.4,
+      },
+    ];
+
+    interactables.push(
+      {
+        id: 'SUSHI_EAT',
+        label: 'Quầy Gọi Món Sushi Iroha',
+        hint: 'Chọn món để nhân viên Sato mang tới bàn',
+        x: 0,
+        z: -2.4,
+        radius: 2.6,
+        kind: 'SNACK',
+      },
+      ...restaurantSeats.map((s) => ({
+        id: s.id,
+        label: s.label,
+        hint: 'Ngồi vào bàn để nhân viên đặt sushi xuống',
+        x: s.seatX,
+        z: s.seatZ,
+        radius: 2.5,
+        kind: 'SEAT' as const,
+      }))
+    );
   } else if (theme === 'MORI_AGENCY' || theme === 'POLICE_HQ') {
     const isPolice = theme === 'POLICE_HQ';
     addDeskAndLamp(0, -4.4, 0);
@@ -678,28 +1004,66 @@ export function buildHouseInterior(
     addTableWithTea(3.5, -0.5, 1.15, 1.65, 0.72);
     addSofa(-5.2, 2.6, Math.PI / 2, 2.2);
     addTableWithTea(-3.5, 2.6, 1.15, 1.65, 0.72);
+    addSofa(5.2, 2.6, -Math.PI / 2, 2.2);
+    addTableWithTea(3.5, 2.6, 1.15, 1.65, 0.72);
     addPottedPlant(6.6, 5.4);
     addPottedPlant(-6.6, 5.4);
+
+    // Lively Jollibee NPCs (Cashier Linh, Chef, Waiter Minh, 3 seated diners)
+    buildIndoorNpc({ x: -1.4, z: -5.2, yaw: 0, shirtHex: 0xdc2626, pantsHex: 0x0f172a, hairHex: 0x18181b, hatHex: 0xfacc15, apron: true, role: 'CHEF' });
+    buildIndoorNpc({ x: 1.8, z: -5.2, yaw: 0, shirtHex: 0xef4444, pantsHex: 0x0f172a, hairHex: 0x451a03, hatHex: 0xfacc15, role: 'CHEF', phase: 1.6 });
+    buildIndoorNpc({ x: -5.2, z: -0.5, yaw: Math.PI / 2, shirtHex: 0x2563eb, pantsHex: 0x1e293b, hairHex: 0x1e293b, seated: true, role: 'DINER', phase: 0.7 });
+    buildIndoorNpc({ x: 5.2, z: -0.5, yaw: -Math.PI / 2, shirtHex: 0xf59e0b, pantsHex: 0x334155, hairHex: 0x3b0764, seated: true, role: 'DINER', phase: 2.3 });
+    restaurantWaiterHome = { x: 2.4, z: -2.4, yaw: 0 };
+    buildWaiterWithTray(restaurantWaiterHome.x, restaurantWaiterHome.z, restaurantWaiterHome.yaw, 0xdc2626, 0x0f172a, 0x18181b);
+    restaurantStaffLabel = 'Nhân viên Minh';
+    restaurantNpcNames = ['Thu ngân Linh', 'Bếp trưởng Bee', 'Phục vụ Minh', 'Gia đình khách'];
+    restaurantMenu = [
+      { id: 'JB_CHICKEN', name: 'Gà Rán Chickenjoy Giòn Tan', price: 0, energy: 26, dishColor: 0xd97706, sideColor: 0xdc2626, reactionLine: 'Gà rán Jollibee giòn rụm chấm sốt gravy siêu ngon!' },
+      { id: 'JB_SPAGHETTI', name: 'Mỳ Ý Jolly Spaghetti Phô Mai', price: 12, energy: 28, dishColor: 0xef4444, sideColor: 0xfacc15, reactionLine: 'Mỳ Ý ngọt béo đúng vị Jollibee!' },
+      { id: 'JB_BURGER_STEAK', name: 'Cơm Bò Sốt Nấm Burger Steak', price: 15, energy: 32, dishColor: 0x78350f, sideColor: 0xfef3c7, reactionLine: 'Cơm bò nóng hổi no căng bụng luôn!' },
+      { id: 'JB_MANGO_PIE', name: 'Bánh Đào Xoài & Kem Sundae', price: 8, energy: 20, dishColor: 0xfbbf24, sideColor: 0xf8fafc, reactionLine: 'Vỏ bánh chiên giòn nhân xoài đào thơm ngọt!' },
+      { id: 'JB_CRISPY_CHICKEN_RICE', name: 'Cơm Gà Xối Mỡ Da Giòn', price: 0, energy: 36, dishColor: 0xb45309, sideColor: 0xfef08a, reactionLine: 'Da gà nổ giòn rụm ăn cùng cơm nóng quá đã!' },
+      { id: 'JB_SPICY_NOODLE_7', name: 'Mỳ Cay 7 Cấp Độ Hải Sản', price: 0, energy: 38, dishColor: 0xdc2626, sideColor: 0xf97316, reactionLine: 'Cay xé lưỡi mà ngon chảy nước mắt luôn!' },
+      { id: 'JB_BOBA_MILKTEA', name: 'Trà Sữa Trân Châu Đường Đen', price: 0, energy: 24, dishColor: 0x451a03, sideColor: 0xfde68a, reactionLine: 'Trân châu dai giòn, sữa béo ngọt cực đã khát!' },
+      { id: 'JB_CHEESE_POPCORN', name: 'Gà Viên Lắc Phô Mai & Khoai Lắc', price: 0, energy: 29, dishColor: 0xfacc15, sideColor: 0xd97706, reactionLine: 'Phủ đầy bột phô mai béo ngậy ăn vặt hết sẩy!' },
+    ];
+    restaurantSeats = [
+      {
+        id: 'JB_SEAT_WEST',
+        label: 'Ghế Bàn Trái Jollibee',
+        seatX: -5.1, seatZ: 2.6, seatYaw: Math.PI / 2,
+        tableX: -3.65, tableY: 0.76, tableZ: 2.6,
+        waiterX: -2.0, waiterZ: 2.6,
+      },
+      {
+        id: 'JB_SEAT_EAST',
+        label: 'Ghế Bàn Phải Jollibee',
+        seatX: 5.1, seatZ: 2.6, seatYaw: -Math.PI / 2,
+        tableX: 3.65, tableY: 0.76, tableZ: 2.6,
+        waiterX: 2.0, waiterZ: 2.6,
+      },
+    ];
 
     interactables.push(
       {
         id: 'JOLLIBEE_COUNTER_SPOT',
-        label: 'Quầy Gọi Gà Rán Chickenjoy & Cơm Bò',
-        hint: 'Ăn nhanh Gà Giòn & Mỳ Ý (+22% Thể lực)',
+        label: 'Quầy Gọi Món Jollibee',
+        hint: 'Chọn món để nhân viên Minh giao tới bàn',
         x: 0,
         z: -2.4,
         radius: 2.6,
         kind: 'SNACK',
       },
-      {
-        id: 'JOLLIBEE_PIE_DESSERT',
-        label: 'Quầy Bánh Đào Xoài & Kem Sundae',
-        hint: 'Thưởng thức bánh chiên giòn ngọt (+18% Thể lực)',
-        x: 3.5,
-        z: 1.5,
-        radius: 2.2,
-        kind: 'SNACK',
-      }
+      ...restaurantSeats.map((s) => ({
+        id: s.id,
+        label: s.label,
+        hint: 'Ngồi vào bàn để nhân viên đặt đồ ăn xuống',
+        x: s.seatX,
+        z: s.seatZ,
+        radius: 2.5,
+        kind: 'SEAT' as const,
+      }))
     );
   } else if (theme === 'TOY_SHOP') {
     const toyBlueMat = track(new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.4 }));
@@ -793,6 +1157,124 @@ export function buildHouseInterior(
         radius: 2.2,
         kind: 'SNACK',
       }
+    );
+  } else if (theme === 'JAPANESE_RESTAURANT') {
+    const crimsonMat = track(new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.55 }));
+    const goldMat = track(new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35, metalness: 0.6 }));
+    const tatamiMat = track(
+      new THREE.MeshStandardMaterial({ map: track(createTatamiTexture(maxAniso)), roughness: 0.88 })
+    );
+    const lanternMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xef4444,
+        emissive: 0xdc2626,
+        emissiveIntensity: 0.9,
+        roughness: 0.4,
+      })
+    );
+
+    // Ramen & Teppanyaki Open Counter along North Wall
+    const ramenCounter = new THREE.Mesh(unitBox, trimWoodMat);
+    ramenCounter.scale.set(9.2, 1.05, 1.4);
+    ramenCounter.position.set(0, 0.525, -4.1);
+    const ramenTop = new THREE.Mesh(unitBox, lightWoodMat);
+    ramenTop.scale.set(9.4, 0.14, 1.55);
+    ramenTop.position.set(0, 1.08, -4.1);
+    const noren = new THREE.Mesh(unitBox, crimsonMat);
+    noren.scale.set(8.4, 0.85, 0.14);
+    noren.position.set(0, 2.75, -4.7);
+    root.add(ramenCounter, ramenTop, noren);
+    addBoxCollider('SAKURA_COUNTER', 0, -4.1, 9.4, 1.6);
+
+    // Wooden Bar Stools
+    for (let sx = -3.2; sx <= 3.2; sx += 1.6) {
+      const stool = new THREE.Mesh(unitCyl, crimsonMat);
+      stool.scale.set(0.55, 0.65, 0.55);
+      stool.position.set(sx, 0.325, -2.9);
+      root.add(stool);
+    }
+
+    // Hanging Chochin Lanterns
+    for (const lx of [-4.2, -1.4, 1.4, 4.2]) {
+      const l = new THREE.Mesh(track(new THREE.SphereGeometry(0.32, 10, 8)), lanternMat);
+      l.scale.set(0.85, 1.25, 0.85);
+      l.position.set(lx, 3.25, -2.2);
+      root.add(l);
+    }
+
+    // Side Tatami Dining Booths (East & West)
+    [-5.0, 5.0].forEach((tx) => {
+      const mat = new THREE.Mesh(unitBox, tatamiMat);
+      mat.scale.set(4.2, 0.08, 6.2);
+      mat.position.set(tx, 0.04, 1.2);
+      root.add(mat);
+      addTableWithTea(tx, 0.1, 1.4, 2.2, 0.48);
+      addTableWithTea(tx, 2.8, 1.4, 2.2, 0.48);
+    });
+
+    // Golden Decorative Folding Screen
+    const screen = new THREE.Mesh(unitBox, goldMat);
+    screen.scale.set(4.6, 2.2, 0.16);
+    screen.position.set(0, 1.35, -halfD + 0.16);
+    root.add(screen);
+    addPottedPlant(-6.6, 5.2);
+    addPottedPlant(6.6, 5.2);
+
+    // Lively Sakura Tei Japanese Restaurant NPCs (Chef Kenji, Waiter Yuki, 3 diners)
+    buildIndoorNpc({ x: 0, z: -5.2, yaw: 0, shirtHex: 0x0f172a, pantsHex: 0x0f172a, hairHex: 0x18181b, hatHex: 0xef4444, apron: true, role: 'CHEF' });
+    buildIndoorNpc({ x: -3.2, z: -2.9, yaw: Math.PI, shirtHex: 0x7c3aed, pantsHex: 0x1e293b, hairHex: 0x1e293b, seated: true, role: 'DINER', phase: 0.4 });
+    buildIndoorNpc({ x: -5.0, z: -0.95, yaw: 0, shirtHex: 0x0d9488, pantsHex: 0x1e293b, hairHex: 0x451a03, seated: true, role: 'DINER', phase: 1.7 });
+    buildIndoorNpc({ x: 5.0, z: -0.95, yaw: 0, shirtHex: 0xe11d48, pantsHex: 0x1e293b, hairHex: 0x27272a, seated: true, role: 'DINER', phase: 2.8 });
+    restaurantWaiterHome = { x: 2.6, z: -2.2, yaw: 0 };
+    buildWaiterWithTray(restaurantWaiterHome.x, restaurantWaiterHome.z, restaurantWaiterHome.yaw, 0x991b1b, 0x0f172a, 0x18181b);
+    restaurantStaffLabel = 'Nhân viên Yuki';
+    restaurantNpcNames = ['Bếp trưởng Kenji', 'Yuki', 'Khách Ramen', 'Đôi bạn Tatami'];
+    restaurantMenu = [
+      { id: 'JP_RAMEN', name: 'Ramen Tonkotsu Trứng Lòng Đào', price: 0, energy: 28, dishColor: 0xf59e0b, sideColor: 0xef4444, reactionLine: 'Nước dùng xương hầm béo ngậy ấm sực cả người!' },
+      { id: 'JP_UNAGI', name: 'Cơm Lươn Nướng Unadon Hoàng Kim', price: 18, energy: 34, dishColor: 0x78350f, sideColor: 0xfef3c7, reactionLine: 'Thịt lươn mềm ngọt đúng chuẩn nhà hàng Sakura Tei!' },
+      { id: 'JP_SUKIYAKI', name: 'Lẩu Bò Wagyu Sukiyaki Nóng Hổi', price: 22, energy: 38, dishColor: 0xb91c1c, sideColor: 0x84cc16, reactionLine: 'Thịt bò mềm tan thấm sốt sukiyaki đậm đà!' },
+      { id: 'JP_TAKOYAKI', name: 'Bánh Bạch Tuộc Takoyaki & Trà Matcha', price: 10, energy: 24, dishColor: 0xd97706, sideColor: 0x16a34a, reactionLine: 'Bạch tuộc giòn sần sật, matcha thanh mát!' },
+      { id: 'JP_BLACK_RAMEN', name: 'Ramen Tỏi Đen Black Garlic Xá Xíu', price: 0, energy: 36, dishColor: 0x18181b, sideColor: 0xfbbf24, reactionLine: 'Hương tỏi đen phi thơm lừng quyện nước súp đậm vị!' },
+      { id: 'JP_CHEESE_TAKO', name: 'Takoyaki Phô Mai Chảy Kéo Sợi', price: 0, energy: 28, dishColor: 0xfacc15, sideColor: 0xd97706, reactionLine: 'Phô mai tan chảy béo ngậy kéo sợi siêu thích!' },
+      { id: 'JP_OKONOMIYAKI', name: 'Bánh Xèo Nhật Okonomiyaki Osaka', price: 0, energy: 34, dishColor: 0x92400e, sideColor: 0x22c55e, reactionLine: 'Đậm vị Osaka của Heiji luôn, ngon tuyệt!' },
+      { id: 'JP_WAGYU_BBQ', name: 'Thịt Nướng Wagyu Yakiniku Chảo Gang', price: 0, energy: 44, dishColor: 0x7f1d1d, sideColor: 0xf59e0b, reactionLine: 'Bò Wagyu nướng cháy cạnh mềm tan trong miệng!' },
+    ];
+    restaurantSeats = [
+      {
+        id: 'SAKURA_SEAT_WEST',
+        label: 'Bàn Tatami Tây Sakura Tei',
+        seatX: -4.95, seatZ: 4.15, seatYaw: Math.PI,
+        tableX: -5.0, tableY: 0.52, tableZ: 3.1,
+        waiterX: -3.2, waiterZ: 2.8,
+      },
+      {
+        id: 'SAKURA_SEAT_EAST',
+        label: 'Bàn Tatami Đông Sakura Tei',
+        seatX: 4.95, seatZ: 4.15, seatYaw: Math.PI,
+        tableX: 5.0, tableY: 0.52, tableZ: 3.1,
+        waiterX: 3.2, waiterZ: 2.8,
+      },
+    ];
+
+    interactables.push(
+      {
+        id: 'SAKURA_RAMEN_BAR',
+        label: 'Quầy Gọi Món Sakura Tei',
+        hint: 'Chọn món Nhật để nhân viên Yuki bưng tới bàn',
+        x: 0,
+        z: -2.2,
+        radius: 2.5,
+        kind: 'SNACK',
+      },
+      ...restaurantSeats.map((s) => ({
+        id: s.id,
+        label: s.label,
+        hint: 'Ngồi vào bàn tatami để nhân viên đặt đồ ăn xuống',
+        x: s.seatX,
+        z: s.seatZ,
+        radius: 2.5,
+        kind: 'SEAT' as const,
+      }))
     );
   } else {
     // =========================================================================
@@ -906,21 +1388,178 @@ export function buildHouseInterior(
   const chillRingMat = track(
     new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.6, side: THREE.DoubleSide })
   );
+  const seatRingMat = track(
+    new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
+  );
   const markerRings: THREE.Mesh[] = [exitRing];
+  const seatMarkerRings: THREE.Mesh[] = [];
   for (const item of interactables) {
     if (item.kind === 'EXIT') continue;
-    const mat = item.kind === 'CLUE' ? clueRingMat : chillRingMat;
+    const mat =
+      item.kind === 'CLUE'
+        ? clueRingMat
+        : item.kind === 'SEAT'
+          ? seatRingMat
+          : chillRingMat;
     const ring = new THREE.Mesh(markerRingGeo, mat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(item.x, 0.032, item.z);
     root.add(ring);
     markerRings.push(ring);
+    if (item.kind === 'SEAT') seatMarkerRings.push(ring);
+  }
+
+  // Build waiter-delivery state controller for restaurants
+  let restaurantController: IndoorRestaurantController | null = null;
+  if (waiterRig && restaurantSeats.length > 0 && tableDishGroup && tableDishMain && tableDishSide) {
+    const rig = waiterRig;
+    const tdGroup = tableDishGroup;
+    const tdMain = tableDishMain;
+    const tdSide = tableDishSide;
+    let servingTimer = 0;
+
+    const moveWaiterToward = (tx: number, tz: number, speed: number, dt: number): boolean => {
+      const dx = tx - rig.group.position.x;
+      const dz = tz - rig.group.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist <= 0.14) {
+        rig.group.position.x = tx;
+        rig.group.position.z = tz;
+        return true;
+      }
+      const stepDist = Math.min(dist, speed * dt);
+      rig.group.position.x += (dx / dist) * stepDist;
+      rig.group.position.z += (dz / dist) * stepDist;
+      rig.group.rotation.y = Math.atan2(dx, dz);
+      // Slight walking bob
+      rig.group.position.y = Math.abs(Math.sin(performance.now() * 0.011)) * 0.06;
+      return false;
+    };
+
+    const ctrl: IndoorRestaurantController = {
+      theme,
+      staffLabel: restaurantStaffLabel,
+      npcNames: restaurantNpcNames,
+      menu: restaurantMenu,
+      seats: restaurantSeats,
+      stage: 'IDLE',
+      activeDish: null,
+      activeSeatId: null,
+      orderDish(dish: RestaurantDish) {
+        ctrl.activeDish = dish;
+        ctrl.activeSeatId = null;
+        ctrl.stage = 'ORDERED_WAIT_SEAT';
+        tdGroup.visible = false;
+        (rig.dishMesh.material as THREE.MeshStandardMaterial).color.setHex(dish.dishColor);
+        (rig.sideMesh.material as THREE.MeshStandardMaterial).color.setHex(dish.sideColor);
+        (tdMain.material as THREE.MeshStandardMaterial).color.setHex(dish.dishColor);
+        (tdSide.material as THREE.MeshStandardMaterial).color.setHex(dish.sideColor);
+        rig.trayGroup.visible = true;
+      },
+      assignSeat(seatId: string) {
+        if (!ctrl.activeDish) return;
+        if (ctrl.stage === 'ORDERED_WAIT_SEAT' || ctrl.stage === 'WAITER_DELIVERING') {
+          ctrl.activeSeatId = seatId;
+          ctrl.stage = 'WAITER_DELIVERING';
+        }
+      },
+      consumeFood() {
+        if (ctrl.stage !== 'SERVED_READY' || !ctrl.activeDish) return null;
+        const dish = ctrl.activeDish;
+        tdGroup.visible = false;
+        ctrl.activeDish = null;
+        ctrl.activeSeatId = null;
+        ctrl.stage = 'IDLE';
+        return dish;
+      },
+      step(_elapsed: number, dt: number, seatedSeatId: string | null) {
+        let justPlacedFood = false;
+        let waiterMessage: string | null = null;
+
+        // If player just sat down while order awaits seat, waiter immediately delivers to THAT table!
+        if (ctrl.stage === 'ORDERED_WAIT_SEAT' && seatedSeatId) {
+          ctrl.assignSeat(seatedSeatId);
+        }
+
+        // Highlight seat rings brighter when waiting for player to sit
+        const awaitingSeat = ctrl.stage === 'ORDERED_WAIT_SEAT';
+        seatRingMat.color.setHex(awaitingSeat ? 0xfacc15 : 0x34d399);
+        seatRingMat.opacity = awaitingSeat ? 0.95 : 0.62;
+
+        if (ctrl.stage === 'WAITER_DELIVERING' && ctrl.activeSeatId) {
+          const seat = ctrl.seats.find((s) => s.id === ctrl.activeSeatId);
+          if (seat) {
+            // Walk via center aisle waypoint (x = 0) if waiter is far across room
+            const needAisle =
+              Math.abs(rig.group.position.z - seat.waiterZ) > 1.8 &&
+              Math.abs(rig.group.position.x - 0) > 1.6 &&
+              Math.sign(rig.group.position.x || 1) !== Math.sign(seat.waiterX || 1);
+            const targetX = needAisle ? 0 : seat.waiterX;
+            const targetZ = needAisle ? Math.min(seat.waiterZ, 0.2) : seat.waiterZ;
+            const arrived = moveWaiterToward(targetX, targetZ, 2.7, dt);
+            if (!needAisle && arrived) {
+              rig.group.rotation.y = Math.atan2(
+                seat.tableX - rig.group.position.x,
+                seat.tableZ - rig.group.position.z
+              );
+              rig.group.position.y = 0;
+              servingTimer = 0.55;
+              ctrl.stage = 'SERVING_DROP';
+            }
+          }
+        } else if (ctrl.stage === 'SERVING_DROP' && ctrl.activeSeatId) {
+          const seat = ctrl.seats.find((s) => s.id === ctrl.activeSeatId);
+          servingTimer -= dt;
+          rig.trayGroup.position.z = 0.42 + (1 - Math.max(0, servingTimer / 0.55)) * 0.26;
+          if (servingTimer <= 0 && seat) {
+            rig.trayGroup.visible = false;
+            rig.trayGroup.position.z = 0.42;
+            tdGroup.position.set(seat.tableX, seat.tableY + 0.02, seat.tableZ);
+            tdGroup.visible = true;
+            ctrl.stage = 'SERVED_READY';
+            justPlacedFood = true;
+            waiterMessage = `${restaurantStaffLabel}: "Mời quý khách dùng ${ctrl.activeDish?.name}!"`;
+          }
+        } else if (ctrl.stage === 'SERVED_READY' || ctrl.stage === 'IDLE') {
+          const back = moveWaiterToward(restaurantWaiterHome.x, restaurantWaiterHome.z, 2.1, dt);
+          if (back) {
+            rig.group.position.y = 0;
+            rig.group.rotation.y = restaurantWaiterHome.yaw;
+          }
+        } else if (ctrl.stage === 'ORDERED_WAIT_SEAT') {
+          // Wait near counter with tray ready & gently bobbing
+          const atHome = moveWaiterToward(restaurantWaiterHome.x, restaurantWaiterHome.z + 0.35, 1.8, dt);
+          if (atHome) {
+            rig.group.position.y = 0;
+            rig.group.rotation.y = 0;
+          }
+        }
+
+        return { justPlacedFood, waiterMessage };
+      },
+    };
+    restaurantController = ctrl;
   }
 
   const update = (elapsed: number) => {
     const pulse = 1 + 0.08 * Math.sin(elapsed * 3.6);
     for (const r of markerRings) {
       r.scale.set(pulse, pulse, 1);
+    }
+    if (restaurantController?.stage === 'ORDERED_WAIT_SEAT') {
+      const seatPulse = 1.12 + 0.16 * Math.sin(elapsed * 6.5);
+      for (const r of seatMarkerRings) {
+        r.scale.set(seatPulse, seatPulse, 1);
+      }
+    }
+    for (const npc of animatedIndoorNpcs) {
+      if (npc.role === 'CHEF') {
+        npc.armR.rotation.x = -0.35 + Math.sin(elapsed * 4.2 + npc.phase) * 0.25;
+        npc.group.position.y = npc.baseY + Math.abs(Math.sin(elapsed * 2.2 + npc.phase)) * 0.025;
+      } else if (npc.role === 'DINER') {
+        npc.group.rotation.y = npc.baseYaw + Math.sin(elapsed * 0.9 + npc.phase) * 0.14;
+        npc.armR.rotation.x = -0.45 + Math.sin(elapsed * 2.0 + npc.phase) * 0.22;
+      }
     }
     animatedRcCars.forEach((car, idx) => {
       const t = elapsed * (2.6 + idx * 0.4) + idx * Math.PI;
@@ -949,6 +1588,7 @@ export function buildHouseInterior(
     spawnYaw: Math.PI,
     colliders,
     interactables,
+    restaurant: restaurantController,
     update,
     dispose,
   };

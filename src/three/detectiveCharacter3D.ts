@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { applyUnityRimShader } from './customShaders';
 
+export type CharacterGesture = 'NONE' | 'WAVE' | 'PEACE' | 'FLEX' | 'TAUNT_CHAN' | 'SORRY';
+
 export interface DetectiveCharacter3D {
   root: THREE.Group;
   eyeHeight: number;
   updateWalk: (speedNorm: number, elapsed: number, dt: number) => void;
+  setGesture: (gesture: CharacterGesture, duration?: number) => void;
   setRimIntensity: (intensity: number) => void;
   dispose: () => void;
 }
@@ -1999,11 +2002,22 @@ export function createDetectiveCharacter3D(
   }
 
   let walkPhase = 0;
+  let activeGesture: CharacterGesture = 'NONE';
+  let gestureTimer = 0;
 
   return {
     root,
     eyeHeight: scale * (hipHeight + headY + headScale * 0.064),
+    setGesture: (gesture: CharacterGesture, duration = 2.4) => {
+      activeGesture = gesture;
+      gestureTimer = gesture === 'NONE' ? 0 : duration;
+    },
     updateWalk: (speedNorm: number, elapsed: number, dt: number) => {
+      if (gestureTimer > 0) {
+        gestureTimer = Math.max(0, gestureTimer - dt);
+        if (gestureTimer <= 0) activeGesture = 'NONE';
+      }
+
       if (speedNorm > 0.05) {
         walkPhase += dt * (7.2 + speedNorm * 4.2);
         const amp = Math.min(speedNorm, 1.2);
@@ -2020,6 +2034,7 @@ export function createDetectiveCharacter3D(
         rightArm.elbow.rotation.x = -0.22 - Math.max(0, swing) * 0.45;
 
         upperBody.rotation.y = Math.sin(walkPhase) * 0.065 * amp;
+        upperBody.rotation.x = THREE.MathUtils.damp(upperBody.rotation.x, 0, 12, dt);
         upperBody.position.y = hipHeight + Math.abs(Math.sin(walkPhase)) * 0.025;
 
         if (capeMesh) {
@@ -2037,6 +2052,7 @@ export function createDetectiveCharacter3D(
         rightArm.elbow.rotation.x = THREE.MathUtils.damp(rightArm.elbow.rotation.x, -0.16, 12, dt);
 
         upperBody.rotation.y = THREE.MathUtils.damp(upperBody.rotation.y, 0, 10, dt);
+        upperBody.rotation.x = THREE.MathUtils.damp(upperBody.rotation.x, 0, 10, dt);
         upperBody.position.y = THREE.MathUtils.damp(
           upperBody.position.y,
           hipHeight + Math.sin(elapsed * 2.0) * 0.006,
@@ -2051,6 +2067,49 @@ export function createDetectiveCharacter3D(
             dt
           );
         }
+      }
+
+      // Expressive hand gesture override (works both standing & running!)
+      if (activeGesture === 'WAVE') {
+        rightArm.shoulder.rotation.x = -2.45;
+        rightArm.shoulder.rotation.z = -0.35 + Math.sin(elapsed * 11) * 0.35;
+        rightArm.elbow.rotation.x = -0.55;
+      } else if (activeGesture === 'PEACE') {
+        rightArm.shoulder.rotation.x = -2.15;
+        rightArm.shoulder.rotation.z = -0.25;
+        rightArm.elbow.rotation.x = -0.9;
+        leftArm.shoulder.rotation.x = -0.4;
+        leftArm.shoulder.rotation.z = 0.28;
+        upperBody.rotation.y = Math.sin(elapsed * 3) * 0.14;
+      } else if (activeGesture === 'FLEX') {
+        leftArm.shoulder.rotation.x = -1.65;
+        leftArm.shoulder.rotation.z = 0.95;
+        leftArm.elbow.rotation.x = -1.45;
+        rightArm.shoulder.rotation.x = -1.65;
+        rightArm.shoulder.rotation.z = -0.95;
+        rightArm.elbow.rotation.x = -1.45;
+        upperBody.position.y = hipHeight + 0.04 + Math.abs(Math.sin(elapsed * 6)) * 0.04;
+      } else if (activeGesture === 'TAUNT_CHAN') {
+        // Cheeky beckoning / defiant pointing taunt + bouncy hop!
+        rightArm.shoulder.rotation.x = -1.75 + Math.sin(elapsed * 16) * 0.3;
+        rightArm.shoulder.rotation.z = -0.15;
+        rightArm.elbow.rotation.x = -0.25 + Math.sin(elapsed * 16) * 0.25;
+        leftArm.shoulder.rotation.x = -1.15;
+        leftArm.shoulder.rotation.z = 0.65;
+        leftArm.elbow.rotation.x = -1.25;
+        upperBody.rotation.x = 0.18;
+        upperBody.position.y = hipHeight + Math.abs(Math.sin(elapsed * 11)) * 0.09;
+      } else if (activeGesture === 'SORRY') {
+        upperBody.rotation.x = 0.48;
+        leftArm.shoulder.rotation.x = -0.8;
+        rightArm.shoulder.rotation.x = -0.8;
+        leftArm.shoulder.rotation.z = -0.25;
+        rightArm.shoulder.rotation.z = 0.25;
+        leftArm.elbow.rotation.x = -1.1;
+        rightArm.elbow.rotation.x = -1.1;
+      } else {
+        leftArm.shoulder.rotation.z = THREE.MathUtils.damp(leftArm.shoulder.rotation.z, 0, 10, dt);
+        rightArm.shoulder.rotation.z = THREE.MathUtils.damp(rightArm.shoulder.rotation.z, 0, 10, dt);
       }
     },
     setRimIntensity: (intensity: number) => {

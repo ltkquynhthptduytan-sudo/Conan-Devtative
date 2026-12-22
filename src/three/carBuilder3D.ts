@@ -31,7 +31,9 @@ export interface BuiltCar3D {
     nitroOn: boolean,
     braking: boolean,
     dt: number,
-    slipAngleRad?: number
+    slipAngleRad?: number,
+    extraPitch?: number,
+    extraRoll?: number
   ) => void;
   dispose: () => void;
 }
@@ -1328,7 +1330,9 @@ export function createProceduralCar3D(
     nitroOn: boolean,
     braking: boolean,
     dt: number,
-    slipAngleRad = 0
+    slipAngleRad = 0,
+    extraPitch = 0,
+    extraRoll = 0
   ) => {
     // During drift, visually counter-steer front wheels toward the velocity direction!
     const visualSteer = steerAngle - slipAngleRad * 0.55;
@@ -1340,15 +1344,16 @@ export function createProceduralCar3D(
       w.rotation.x += spinDelta;
     }
 
-    // Dynamic chassis roll & pitch under cornering, drift & nitro acceleration
+    // Dynamic chassis roll & pitch under cornering, drift, nitro & offroad suspension bounce
     const lateralRoll =
       (-steerAngle * Math.min(1, Math.abs(speedMs) / 26) * 0.085) -
-      slipAngleRad * 0.075;
-    bodyGroup.rotation.z = THREE.MathUtils.damp(bodyGroup.rotation.z, lateralRoll, 10, dt);
+      slipAngleRad * 0.075 +
+      extraRoll;
+    bodyGroup.rotation.z = THREE.MathUtils.damp(bodyGroup.rotation.z, lateralRoll, 12, dt);
     bodyGroup.rotation.x = THREE.MathUtils.damp(
       bodyGroup.rotation.x,
-      braking ? 0.032 : nitroOn ? -0.028 : 0,
-      10,
+      (braking ? 0.032 : nitroOn ? -0.028 : 0) + extraPitch,
+      12,
       dt
     );
 

@@ -22,6 +22,8 @@ import {
   Drumstick,
   Gift,
   Gamepad2,
+  Waves,
+  Trophy,
 } from 'lucide-react';
 import { BEIKA_LOCATIONS } from '../data/mapData';
 import { GameScreen } from '../types';
@@ -32,6 +34,8 @@ import {
   FestivalStallGameId,
 } from './FestivalGamesModal';
 import { ToyGamesModal } from './ToyGamesModal';
+import { SportsGamesModal } from './SportsGamesModal';
+import type { SportGameId } from '../three/beachAndSportsBuilder';
 import {
   addOwnedToy,
   loadOwnedToys,
@@ -95,6 +99,26 @@ const POIROT_MENU: MenuItem[] = [
     reactionLine: 'Cảm ơn chị Azusa! Uống một ngụm nước cam mát quá đi!',
     speaker: 'CONAN',
   },
+  {
+    id: 'POIROT_BANHMI_CHAO',
+    name: 'Bánh Mì Chảo Phố Cổ Đặc Biệt',
+    subtitle: 'Trứng ốp la, pate béo & xíu mại nóng',
+    description: 'Chảo gang sôi xèo xèo gồm trứng lòng đào, pate gan béo ngậy, xúc xích, xíu mại ăn cùng bánh mì giòn rụm.',
+    price: 22,
+    energyRestore: 38,
+    reactionLine: 'Bánh mì giòn chấm sốt chảo gang ngon đỉnh nóc kịch trần!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'POIROT_SALT_COFFEE',
+    name: 'Cà Phê Muối Kem Béo Huế',
+    subtitle: 'Trend cực hot giới trẻ',
+    description: 'Cà phê đậm vị phủ lớp kem muối mặn ngọt sánh mịn uống vào tỉnh táo ngay tức thì.',
+    price: 16,
+    energyRestore: 26,
+    reactionLine: 'Cà phê muối béo ngậy dịu nhẹ ngon tuyệt vời!',
+    speaker: 'CONAN',
+  },
 ];
 
 const SUSHI_MENU: MenuItem[] = [
@@ -136,6 +160,26 @@ const SUSHI_MENU: MenuItem[] = [
     price: 0,
     energyRestore: 14,
     reactionLine: 'Chén trà xanh ấm bụng thật, cảm ơn chú đầu bếp Wakita ạ!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'SUSHI_DRAGON_ROLL',
+    name: 'Cơm Cuộn Rồng Đen Sốt Cay',
+    subtitle: '8 miếng cuốn tôm tempura & bơ béo',
+    description: 'Tôm chiên giòn cuộn rong biển phủ bơ tươi, sốt mayonnaise cay và trứng cá hồi lấp lánh.',
+    price: 28,
+    energyRestore: 36,
+    reactionLine: 'Từng miếng cơm cuộn giòn béo đậm đà khó cưỡng!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'SUSHI_GYOZA',
+    name: 'Há Cảo Tôm Chiên Giòn Gyoza',
+    subtitle: '5 miếng vàng giòn chấm xì dầu gừng',
+    description: 'Bánh xếp Nhật áp chảo đáy giòn rụm nhân tôm thịt mọng nước thơm mùi tỏi gừng.',
+    price: 18,
+    energyRestore: 26,
+    reactionLine: 'Gyoza nóng hổi giòn tan cắn vào mọng nước quá!',
     speaker: 'CONAN',
   },
 ];
@@ -274,6 +318,192 @@ const JOLLIBEE_MENU: MenuItem[] = [
     reactionLine: 'Kem mát lạnh ngon quá! Cảm ơn chú ong Jollibee nhiều ạ!',
     speaker: 'CONAN',
   },
+  {
+    id: 'JB_CRISPY_CHICKEN_RICE',
+    name: 'Cơm Gà Xối Mỡ Da Giòn',
+    subtitle: 'Món mới siêu no tại Jollibee Beika',
+    description: 'Đùi gà xối mỡ da nổ giòn rụm ăn kèm cơm chiên tỏi thơm lừng, dưa leo và nước mắm tỏi ớt.',
+    price: 26,
+    energyRestore: 40,
+    reactionLine: 'Da gà giòn tan ăn kèm cơm nóng hết sẩy con bà bảy!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'JB_SPICY_NOODLE_7',
+    name: 'Mỳ Cay 7 Cấp Độ Hải Sản',
+    subtitle: 'Tôm, mực, bò Mỹ & kim chi chua cay',
+    description: 'Tô mỳ cay nóng hổi đầy ắp tôm, mực vòng, nấm kim châm và nước dùng cay nồng bùng vị.',
+    price: 30,
+    energyRestore: 44,
+    reactionLine: 'Cay xé lưỡi mà ngon chảy nước mắt! Tỉnh táo hẳn để phá án!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'JB_BOBA_MILKTEA',
+    name: 'Trà Sữa Trân Châu Đường Đen',
+    subtitle: 'Size L đầy ắp topping trân châu',
+    description: 'Trà sữa thơm ngậy hòa quyện đường đen nấu kẹo và trân châu dẻo dai cực cuốn.',
+    price: 16,
+    energyRestore: 26,
+    reactionLine: 'Trân châu dẻo dai béo ngậy quá trời ngon luôn!',
+    speaker: 'CONAN',
+  },
+];
+
+const JAPANESE_RESTAURANT_MENU: MenuItem[] = [
+  {
+    id: 'JP_RAMEN_TONKOTSU',
+    name: 'Ramen Tonkotsu Trứng Lòng Đào',
+    subtitle: 'Nước dùng xương ninh 12 giờ đậm vị Tokyo',
+    description: 'Sợi mì Ramen dai ngon quyện nước dùng béo thơm, thịt xá xíu nướng xém cạnh, trứng lòng đào và hành lá.',
+    price: 26,
+    energyRestore: 38,
+    reactionLine: 'Húp ngụm nước Ramen nóng hổi béo ngậy, sảng khoái cả người luôn!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'JP_SASHIMI_BOAT',
+    name: 'Thuyền Sashimi Cá Hồi & Cá Ngừ Tươi',
+    subtitle: 'Cắt lát chuẩn vị biển Nhật Bản',
+    description: 'Tổng hợp cá hồi Na Uy béo ngọt, cá ngừ đỏ, bạch tuộc và sò điệp tươi dùng kèm wasabi và nước tương shoyu.',
+    price: 38,
+    energyRestore: 48,
+    reactionLine: 'Cá tươi tan ngay trong miệng! Đúng đẳng cấp nhà hàng Sakura Tei!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'JP_UNAGI_DON',
+    name: 'Cơm Lươn Nhật Nướng Sốt Kabayaki',
+    subtitle: 'Món bổ dưỡng đặc trưng mùa hè Nhật',
+    description: 'Phi-lê lươn nướng than hồng phủ sốt ngọt mặn đậm đà đặt trên bát cơm Nhật dẻo thơm.',
+    price: 34,
+    energyRestore: 44,
+    reactionLine: 'Lươn nướng mềm thơm thấm sốt kabayaki tuyệt hảo!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'JP_SUKIYAKI_POT',
+    name: 'Nồi Lẩu Bò Sukiyaki Đậu Hũ Nấm',
+    subtitle: 'Ăn nóng bên bàn Tatami truyền thống',
+    description: 'Thịt bò thái mỏng, nấm đông cô, rau cải thảo và đậu hũ non nấu trong nước dùng tương ngọt thơm lừng.',
+    price: 42,
+    energyRestore: 54,
+    reactionLine: 'Lẩu Sukiyaki nóng hổi ăn kèm trứng tươi béo ngậy, phục hồi năng lượng tối đa!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'JP_TEMPURA_SET',
+    name: 'Tempura Tôm Sú & Rau Củ Giòn Rụm',
+    subtitle: 'Lớp bột mỏng nhẹ chuẩn đầu bếp Tokyo',
+    description: 'Tôm sú tươi, bí đỏ và khoai lang chiên giòn tan chấm sốt Tentsuyu củ cải bào mát dịu.',
+    price: 24,
+    energyRestore: 32,
+    reactionLine: 'Vỏ Tempura giòn rụm mà không hề ngấy! Ngon quá đi mất!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'JP_WAGYU_BENTO',
+    name: 'Hộp Cơm Bento Bò Wagyu Cao Cấp',
+    subtitle: 'Đầy đủ món nóng, salad & súp Miso',
+    description: 'Hộp Bento sang trọng gồm bò Wagyu áp chảo, trứng cuộn Tamago, sushi cuộn và bát súp Miso ấm.',
+    price: 40,
+    energyRestore: 50,
+    reactionLine: 'Cơm Bento bò Wagyu thơm lừng mềm tan luôn!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'JP_MATCHA_PARFAIT',
+    name: 'Kem Matcha Uji & Bánh Mochi Đậu Đỏ',
+    subtitle: 'Món tráng miệng thanh mát kiểu Kyoto',
+    description: 'Kem trà xanh Uji đắng nhẹ thơm béo kết hợp mochi dẻo mềm và đậu đỏ ngọt dịu.',
+    price: 16,
+    energyRestore: 24,
+    reactionLine: 'Vị Matcha thanh dịu hòa quyện mochi dẻo ngon hết sảy!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'JP_TEA_FREE',
+    name: 'Trà Xanh Matcha Nóng & Bánh Gạo',
+    subtitle: 'Mời miễn phí từ Đầu Bếp Trưởng Kenshiro',
+    description: 'Tách trà xanh ấm bụng kèm bánh gạo nướng giòn giúp tỉnh táo suy luận.',
+    price: 0,
+    energyRestore: 16,
+    reactionLine: 'Trà xanh thơm quá! Cảm ơn đầu bếp Kenshiro nhiều ạ!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'JP_BLACK_RAMEN',
+    name: 'Ramen Tỏi Đen Black Garlic Xá Xíu',
+    subtitle: 'Phiên bản đặc biệt dầu tỏi đen Hokkaido',
+    description: 'Sợi mì dai quyện dầu tỏi đen phi thơm lừng, 2 lát xá xíu dày, măng muối và trứng lòng đào.',
+    price: 32,
+    energyRestore: 42,
+    reactionLine: 'Mùi tỏi đen thơm nức mũi, húp nước dùng đã gì đâu!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'JP_WAGYU_BBQ',
+    name: 'Thịt Nướng Wagyu Yakiniku Chảo Gang',
+    subtitle: 'Thịt bò vân mỡ nướng than hồng',
+    description: 'Lát bò Wagyu cao cấp nướng nhanh trên than hồng chấm sốt tare ngọt dịu kèm tỏi nướng.',
+    price: 46,
+    energyRestore: 58,
+    reactionLine: 'Thịt bò Wagyu mềm tan ngay trên đầu lưỡi, tuyệt đỉnh!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'JP_CHEESE_TAKO',
+    name: 'Takoyaki Phô Mai Chảy Kéo Sợi',
+    subtitle: '6 viên phủ Mozzarella nướng khò',
+    description: 'Bánh bạch tuộc nóng hổi phủ phô mai Mozzarella béo ngậy kéo sợi siêu dài.',
+    price: 18,
+    energyRestore: 28,
+    reactionLine: 'Phô mai béo ngậy kéo sợi dài ơi là dài luôn!',
+    speaker: 'CONAN',
+  },
+];
+
+const BEACH_MENU: MenuItem[] = [
+  {
+    id: 'BEACH_COCONUT',
+    name: 'Nước Dừa Tươi Lạnh & Cơm Dừa Non',
+    subtitle: 'Giải nhiệt tức thì trên Bãi Biển Beika',
+    description: 'Trái dừa tươi ướp lạnh ngọt mát giúp hạ nhiệt nhanh sau khi lướt sóng và bơi lội.',
+    price: 12,
+    energyRestore: 22,
+    reactionLine: 'Uống ngụm nước dừa mát lạnh giữa gió biển Beika thật sảng khoái!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'BEACH_SEAFOOD_BBQ',
+    name: 'Tiệc Xiên Nướng Hải Sản Bãi Biển',
+    subtitle: 'Tôm nướng muối ớt & mực nướng bơ tỏi',
+    description: 'Hải sản tươi rói nướng than hoa thơm lừng ngay tại quầy Beach Bar bên bờ cát.',
+    price: 28,
+    energyRestore: 40,
+    reactionLine: 'Hải sản nướng BBQ thơm lừng luôn! Đủ sức chơi cả 5 môn thể thao!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'BEACH_SHAVED_ICE',
+    name: 'Đá Bào Trái Cây Nhiệt Đới',
+    subtitle: 'Siro xoài, dâu tây & sữa đặc',
+    description: 'Tô đá bào tuyết mát rượi phủ đầy trái cây tươi và kem vani.',
+    price: 14,
+    energyRestore: 24,
+    reactionLine: 'Mát lạnh tan ngay đầu lưỡi!',
+    speaker: 'CONAN',
+  },
+  {
+    id: 'BEACH_JUICE_FREE',
+    name: 'Nước Ép Dứa Tươi Mát Lạnh',
+    subtitle: 'Món mời miễn phí tại Beach Bar',
+    description: 'Ly nước ép dứa ngọt dịu tiếp thêm vitamin C sau khi tắm biển.',
+    price: 0,
+    energyRestore: 15,
+    reactionLine: 'Cảm ơn cứu hộ Kai! Nước ép dứa ngon tuyệt!',
+    speaker: 'CONAN',
+  },
 ];
 
 interface CityLocationViewProps {
@@ -310,6 +540,7 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
   const [activeFestivalGame, setActiveFestivalGame] =
     useState<FestivalStallGameId | null>(null);
   const [activeToyGame, setActiveToyGame] = useState<ToyPlayGameId | null>(null);
+  const [activeSportGame, setActiveSportGame] = useState<SportGameId | null>(null);
   const [eatingEffect, setEatingEffect] = useState<EatingEffectPayload | null>(null);
 
   const getToyGameId = (itemId: string): ToyPlayGameId =>
@@ -331,7 +562,11 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
   const isFestival = location.id === 'LOC_FESTIVAL';
   const isJollibee = location.id === 'LOC_JOLLIBEE';
   const isToyStore = location.id === 'LOC_TOY_STORE';
-  const isDiningSpot = isPoirot || isSushi || isFestival || isJollibee || isToyStore;
+  const isJapaneseRestaurant = location.id === 'LOC_JAPANESE_RESTAURANT';
+  const isBeach = location.id === 'LOC_BEIKA_BEACH';
+  const isSportsPark = location.id === 'LOC_SPORTS_PARK';
+  const isDiningSpot =
+    isPoirot || isSushi || isFestival || isJollibee || isToyStore || isJapaneseRestaurant || isBeach;
   const menuItems = isPoirot
     ? POIROT_MENU
     : isSushi
@@ -342,7 +577,11 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
           ? JOLLIBEE_MENU
           : isToyStore
             ? TOY_STORE_MENU
-            : [];
+            : isJapaneseRestaurant
+              ? JAPANESE_RESTAURANT_MENU
+              : isBeach
+                ? BEACH_MENU
+                : [];
 
   const handleOrderDish = (item: MenuItem) => {
     setOrderError(null);
@@ -399,6 +638,9 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
     if (isFestival) return <PartyPopper className="w-6 h-6 text-rose-400" />;
     if (isJollibee) return <Drumstick className="w-6 h-6 text-yellow-400" />;
     if (isToyStore) return <Gamepad2 className="w-6 h-6 text-sky-400" />;
+    if (isJapaneseRestaurant) return <UtensilsCrossed className="w-6 h-6 text-rose-400" />;
+    if (isBeach) return <Waves className="w-6 h-6 text-sky-400" />;
+    if (isSportsPark) return <Trophy className="w-6 h-6 text-emerald-400" />;
     if (location.id === 'LOC_AGASA_LAB') return <FlaskConical className="w-6 h-6 text-purple-400" />;
     if (location.id === 'LOC_TOKYO_TOWER') return <TowerControl className="w-6 h-6 text-cyan-400" />;
     if (location.id === 'LOC_KUDO_MANSION') return <Home className="w-6 h-6 text-sky-400" />;
@@ -572,7 +814,11 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
                           ? 'Thực Đơn Jollibee Chickenjoy Phố Beika'
                           : isToyStore
                             ? 'Kệ Đồ Chơi & Máy Gacha Beika Toy Kingdom'
-                            : 'Thực Đơn Quán Sushi Beika Iroha'}
+                            : isJapaneseRestaurant
+                              ? 'Thực Đơn Nhà Hàng Nhật Bản Sakura Tei'
+                              : isBeach
+                                ? 'Quầy Giải Khát & BBQ Bãi Biển Beika'
+                                : 'Thực Đơn Quán Sushi Beika Iroha'}
                   </h2>
                   <p className="text-xs text-slate-400">
                     {isFestival
@@ -581,7 +827,11 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
                         ? 'Gà rán Chickenjoy giòn rụm, Gà sốt cay, Cơm bò băm, Bánh đào xoài và Mỳ Ý Jolly Spaghetti'
                         : isToyStore
                           ? 'Chọn xe đua Mini 4WD, gấu bông, bộ Lego hoặc quay Trứng Gacha may mắn nhận thưởng Xu Conan'
-                          : 'Chọn món ăn và đồ uống để hồi phục thể lực tinh thần trước khi phá án'}
+                          : isJapaneseRestaurant
+                            ? 'Ramen Tonkotsu, Sashimi tổng hợp, Cơm lươn Unagi, Lẩu Sukiyaki, Tempura và Matcha Uji'
+                            : isBeach
+                              ? 'Dừa tươi lạnh, BBQ hải sản nướng bãi biển, đá bào nhiệt đới và nước ép miễn phí'
+                              : 'Chọn món ăn và đồ uống để hồi phục thể lực tinh thần trước khi phá án'}
                   </p>
                 </div>
               </div>
@@ -962,6 +1212,48 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
           </div>
         )}
 
+        {/* Sports Park & Beach Direct Quick-Play Hub */}
+        {(isBeach || isSportsPark) && (
+          <div className="bg-slate-900/90 border border-emerald-500/40 rounded-2xl p-4 sm:p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                  <Trophy className="w-5 h-5 text-emerald-400" />
+                  <span>Các Bộ Môn Thể Thao Ven Biển Beika</span>
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Chọn trực tiếp môn thể thao muốn thi đấu để nhận Xu Conan & tăng thể lực
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              {(
+                [
+                  { id: 'PICKLEBALL', title: 'Pickleball', desc: 'Đánh rally qua lưới Kitchen Zone' },
+                  { id: 'SURFING', title: 'Lướt Sóng', desc: 'Cưỡi sóng biển & nhào lộn 360°' },
+                  { id: 'SWIMMING', title: 'Bơi Lội', desc: 'Đua bơi sải Olympic 50m' },
+                  { id: 'SOCCER', title: 'Bóng Đá', desc: 'Sút phạt đền 5 lượt ghi bàn' },
+                  { id: 'DODGEBALL', title: 'Bóng Ném', desc: 'Né bóng đỏ & ném hạ 5 mục tiêu' },
+                ] as const
+              ).map((sp) => (
+                <button
+                  key={sp.id}
+                  type="button"
+                  onClick={() => {
+                    conanAudio.playWhistle();
+                    setActiveSportGame(sp.id);
+                  }}
+                  className="p-3.5 rounded-xl bg-slate-950/90 hover:bg-slate-800 border border-slate-700 hover:border-emerald-400 text-left transition-all cursor-pointer active:scale-95 space-y-1"
+                >
+                  <div className="text-sm font-bold text-white">{sp.title}</div>
+                  <div className="text-[11px] text-slate-400 leading-snug">{sp.desc}</div>
+                  <div className="text-[11px] font-bold text-emerald-400 pt-1">Chơi Ngay →</div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Open World Exploration Banner */}
         <div className="bg-slate-900/75 border border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -969,7 +1261,7 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
               DI CHUYỂN TRONG THẾ GIỚI MỞ BEIKA
             </div>
             <p className="text-xs text-slate-300 mt-0.5">
-              Ra ngoài đường phố để đi bộ hoặc lái siêu xe tới Quán Cafe Poirot, Quán Sushi Iroha, Nhà Tiến Sĩ Agasa hay Trường Đua Xe.
+              Ra ngoài đường phố để đi bộ hoặc lái siêu xe tới Nhà Hàng Nhật Bản Sakura Tei, Bãi Biển Beika và 5 sân thể thao ngoài trời.
             </p>
           </div>
           <button
@@ -994,6 +1286,14 @@ export const CityLocationView: React.FC<CityLocationViewProps> = ({
         <ToyGamesModal
           initialToy={activeToyGame}
           onClose={() => setActiveToyGame(null)}
+          onReward={handleFestivalGameReward}
+        />
+      )}
+
+      {activeSportGame && (
+        <SportsGamesModal
+          initialSport={activeSportGame}
+          onClose={() => setActiveSportGame(null)}
           onReward={handleFestivalGameReward}
         />
       )}

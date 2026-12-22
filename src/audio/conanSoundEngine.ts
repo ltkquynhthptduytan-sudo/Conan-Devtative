@@ -467,6 +467,83 @@ class ConanSoundEngine {
     osc.stop(t + 0.28);
   }
 
+  public playWaterSplash() {
+    this.resumeContext();
+    if (!this.ctx || !this.sfxGainNode || this.isMuted) return;
+
+    const t = this.ctx.currentTime;
+    const bufferSize = Math.floor(this.ctx.sampleRate * 0.22);
+    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
+    }
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(900, t);
+    filter.frequency.exponentialRampToValueAtTime(320, t + 0.2);
+    filter.Q.value = 0.8;
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.32, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfxGainNode);
+    noise.start(t);
+  }
+
+  public playRacketHit() {
+    this.resumeContext();
+    if (!this.ctx || !this.sfxGainNode || this.isMuted) return;
+
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(640, t);
+    osc.frequency.exponentialRampToValueAtTime(210, t + 0.08);
+    gain.gain.setValueAtTime(0.34, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+    osc.connect(gain);
+    gain.connect(this.sfxGainNode);
+    osc.start(t);
+    osc.stop(t + 0.1);
+  }
+
+  public playWhistle() {
+    this.resumeContext();
+    if (!this.ctx || !this.sfxGainNode || this.isMuted) return;
+
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const lfo = this.ctx.createOscillator();
+    const lfoGain = this.ctx.createGain();
+    const gain = this.ctx.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(2480, t);
+    lfo.frequency.setValueAtTime(34, t);
+    lfoGain.gain.setValueAtTime(110, t);
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+
+    gain.gain.setValueAtTime(0.18, t);
+    gain.gain.setValueAtTime(0.18, t + 0.16);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+
+    osc.connect(gain);
+    gain.connect(this.sfxGainNode);
+    osc.start(t);
+    lfo.start(t);
+    osc.stop(t + 0.25);
+    lfo.stop(t + 0.25);
+  }
+
   // --- Background Music Tracks ---
 
   public stopBgm() {

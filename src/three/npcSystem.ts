@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import { getDefaultTuningForCar, RACING_CARS } from '../data/carsData';
 import { BuiltCar3D, createProceduralCar3D } from './carBuilder3D';
-import { createDetectiveCharacter3D, DetectiveCharacter3D } from './detectiveCharacter3D';
+import {
+  CharacterGesture,
+  createDetectiveCharacter3D,
+  DetectiveCharacter3D,
+} from './detectiveCharacter3D';
 
 export interface WorldNpcInfo {
   id: string;
@@ -21,13 +25,33 @@ export interface DynamicCircleCollider {
   radius: number;
 }
 
+export interface NpcSpeechBubble {
+  id: string;
+  name: string;
+  text: string;
+  x: number;
+  y: number;
+  z: number;
+  tone: 'info' | 'angry' | 'happy';
+}
+
 export interface BeikaNpcSystem {
   root: THREE.Group;
   getDynamicColliders: () => DynamicCircleCollider[];
   getNpcRadarPoints: () => Array<{ x: number; z: number; color: string; isCar?: boolean }>;
   findNearestNpc: (x: number, z: number) => WorldNpcInfo | null;
   focusNpcOnPoint: (npcId: string, targetX: number, targetZ: number) => void;
-  update: (dt: number, elapsed: number, playerX: number, playerZ: number) => void;
+  triggerGestureReaction: (gesture: CharacterGesture, playerX: number, playerZ: number) => number;
+  getSpeechBubbles: () => NpcSpeechBubble[];
+  getChasingCount: () => number;
+  update: (
+    dt: number,
+    elapsed: number,
+    playerX: number,
+    playerZ: number,
+    playerIsDriving?: boolean,
+    onCaught?: (npc: WorldNpcInfo) => void
+  ) => void;
   dispose: () => void;
 }
 
@@ -229,6 +253,15 @@ interface ManagedNpc {
   pauseTimer: number;
   baseYaw: number;
   facingOverrideTimer: number;
+  homeX: number;
+  homeZ: number;
+  pinMat?: THREE.MeshBasicMaterial;
+  originalPinColor: string;
+  chaseTimer: number;
+  chaseCooldown: number;
+  speechText: string;
+  speechTimer: number;
+  speechTone: 'info' | 'angry' | 'happy';
 }
 
 interface TrafficVehicle {
@@ -261,6 +294,7 @@ export function createBeikaNpcSystem(
     pin.userData.isNpcPin = true;
     pin.userData.baseY = yHeight;
     group.add(pin);
+    return mat;
   };
 
   const addDetectiveNpc = (
@@ -274,7 +308,7 @@ export function createBeikaNpcSystem(
     const rig = createDetectiveCharacter3D(charId, contactShadowTex);
     rig.root.position.set(spawnX, 0, spawnZ);
     rig.root.rotation.y = yaw;
-    addNpcFloatingPin(rig.root, info.color, charId === 'CHAR_HAIBARA' ? 2.15 : 2.38);
+    const pinMat = addNpcFloatingPin(rig.root, info.color, charId === 'CHAR_HAIBARA' ? 2.15 : 2.38);
     root.add(rig.root);
 
     npcs.push({
@@ -287,6 +321,15 @@ export function createBeikaNpcSystem(
       pauseTimer: 0,
       baseYaw: yaw,
       facingOverrideTimer: 0,
+      homeX: spawnX,
+      homeZ: spawnZ,
+      pinMat,
+      originalPinColor: info.color,
+      chaseTimer: 0,
+      chaseCooldown: 0,
+      speechText: '',
+      speechTimer: 0,
+      speechTone: 'info',
     });
   };
 
@@ -302,7 +345,7 @@ export function createBeikaNpcSystem(
     const rig = createCitizenNpc3D(style, contactShadowTex);
     rig.root.position.set(spawnX, 0, spawnZ);
     rig.root.rotation.y = yaw;
-    addNpcFloatingPin(rig.root, info.color, style.heightScale && style.heightScale < 0.9 ? 1.85 : 2.08);
+    const pinMat = addNpcFloatingPin(rig.root, info.color, style.heightScale && style.heightScale < 0.9 ? 1.85 : 2.08);
     root.add(rig.root);
 
     npcs.push({
@@ -315,6 +358,15 @@ export function createBeikaNpcSystem(
       pauseTimer: 0,
       baseYaw: yaw,
       facingOverrideTimer: 0,
+      homeX: spawnX,
+      homeZ: spawnZ,
+      pinMat,
+      originalPinColor: info.color,
+      chaseTimer: 0,
+      chaseCooldown: 0,
+      speechText: '',
+      speechTimer: 0,
+      speechTone: 'info',
     });
   };
 
@@ -685,6 +737,72 @@ export function createBeikaNpcSystem(
     0.25
   );
 
+  addCitizenNpc(
+    {
+      shirtColor: 0x1e293b,
+      pantsColor: 0x334155,
+      hairColor: 0x0f172a,
+      skinColor: 0xf4ccb3,
+      apronColor: 0xdc2626,
+      hatColor: 0xfef3c7,
+    },
+    {
+      id: 'NPC_JAPANESE_CHEF',
+      name: 'Đầu Bếp Trưởng Kenshiro',
+      role: 'Nhà Hàng Nhật Bản Sakura Tei · Ramen & Lẩu',
+      line: 'Irasshaimase! Hôm nay có Ramen Tonkotsu, Sashimi tươi sống, Cơm lươn Unagi và Lẩu Sukiyaki nóng hổi. Mời vào thưởng thức nhé!',
+      rewardCoins: 20,
+      rewardEnergy: 12,
+      color: '#f43f5e',
+    },
+    -20.0,
+    190.5,
+    0.2
+  );
+
+  addCitizenNpc(
+    {
+      shirtColor: 0x10b981,
+      pantsColor: 0x0f172a,
+      hairColor: 0x1c1917,
+      skinColor: 0xe6b89c,
+      hatColor: 0xfacc15,
+    },
+    {
+      id: 'NPC_SPORTS_COACH',
+      name: 'HLV Thể Thao Makoto',
+      role: 'Tổ Hợp Thể Thao Ven Biển Beika',
+      line: 'Nào cùng rèn luyện thể lực! Đủ cả 5 bộ môn: Pickleball, Bóng Đá, Bóng Ném, Bơi Lội Olympic và Lướt Sóng ngay tại đây!',
+      rewardCoins: 25,
+      rewardEnergy: 15,
+      color: '#22c55e',
+    },
+    52.0,
+    192.5,
+    -0.3
+  );
+
+  addCitizenNpc(
+    {
+      shirtColor: 0xef4444,
+      pantsColor: 0x0284c7,
+      hairColor: 0x78350f,
+      skinColor: 0xdca57a,
+    },
+    {
+      id: 'NPC_BEACH_LIFEGUARD',
+      name: 'Cứu Hộ Bãi Biển Kai',
+      role: 'Bãi Biển Beika & Làng Lướt Sóng',
+      line: 'Gió biển mát rượi! Hãy ra bãi ván lướt sóng phía trước hoặc ghé Beach Bar giải khát dừa tươi nhé!',
+      rewardCoins: 20,
+      rewardEnergy: 15,
+      color: '#38bdf8',
+    },
+    -40.0,
+    224.0,
+    0.4
+  );
+
   // 4. Ambient AI Traffic Vehicles cruising Inner Ring (±74) AND Outer Expressway (±142)
   const spawnTrafficCar = (
     carId: string,
@@ -799,13 +917,150 @@ export function createBeikaNpcSystem(
     found.facingOverrideTimer = 5.5;
   };
 
-  const update = (dt: number, elapsed: number, playerX: number, playerZ: number) => {
-    // Update NPCs (sidewalk patrol + gentle pin hover + Detective idle/walk animation)
+  const ANGRY_LINES = [
+    'Ê nhóc nói gì đó?! Đứng lại!',
+    'Láo à, dí nó coi!',
+    'Chan ai cơ?! Thử chạy đi!',
+    'Bắt lấy nhóc đó!',
+    'Tới công chuyện luôn!',
+    'Đứng lại để tao chan một cái!',
+  ];
+  const WAVE_LINES = ['Chào bạn nhé!', 'Đi chơi vui vẻ nha!', 'Hôm nay trời đẹp quá!'];
+  const PEACE_LINES = ['Ngầu quá nha!', 'Tạo dáng chất lừ!', 'Đỉnh của chóp!'];
+  const FLEX_LINES = ['Khỏe thế nhờ!', 'Cho xin bí quyết tập!', 'Chơi thể thao giỏi quá!'];
+  const SORRY_LINES = ['Thôi tha lần này đó!', 'Biết lỗi là tốt nha!', 'Lần sau đừng gáy nữa!'];
+
+  const triggerGestureReaction = (
+    gesture: CharacterGesture,
+    playerX: number,
+    playerZ: number
+  ): number => {
+    let affected = 0;
+    const sorted = [...npcs].sort((a, b) => {
+      const da = Math.hypot(a.info.x - playerX, a.info.z - playerZ);
+      const db = Math.hypot(b.info.x - playerX, b.info.z - playerZ);
+      return da - db;
+    });
+
+    if (gesture === 'TAUNT_CHAN') {
+      sorted.forEach((n, idx) => {
+        const d = Math.hypot(n.info.x - playerX, n.info.z - playerZ);
+        if (d <= 44 || (idx < 3 && d <= 80)) {
+          n.chaseTimer = 18;
+          n.chaseCooldown = 0;
+          n.speechText = ANGRY_LINES[Math.floor(Math.random() * ANGRY_LINES.length)];
+          n.speechTimer = 4.2;
+          n.speechTone = 'angry';
+          if (n.pinMat) n.pinMat.color.set('#ef4444');
+          affected += 1;
+        }
+      });
+    } else if (gesture === 'SORRY') {
+      npcs.forEach((n) => {
+        if (n.chaseTimer > 0) {
+          n.chaseTimer = 0;
+          n.speechText = SORRY_LINES[Math.floor(Math.random() * SORRY_LINES.length)];
+          n.speechTimer = 3.2;
+          n.speechTone = 'happy';
+          if (n.pinMat) n.pinMat.color.set(n.originalPinColor);
+          affected += 1;
+        }
+      });
+    } else if (gesture === 'WAVE' || gesture === 'PEACE' || gesture === 'FLEX') {
+      const pool =
+        gesture === 'WAVE' ? WAVE_LINES : gesture === 'PEACE' ? PEACE_LINES : FLEX_LINES;
+      sorted.forEach((n) => {
+        const d = Math.hypot(n.info.x - playerX, n.info.z - playerZ);
+        if (d <= 18 && n.chaseTimer <= 0) {
+          n.facingOverrideTimer = 3.0;
+          n.baseYaw = Math.atan2(playerX - n.info.x, playerZ - n.info.z);
+          n.speechText = pool[Math.floor(Math.random() * pool.length)];
+          n.speechTimer = 3.0;
+          n.speechTone = 'happy';
+          affected += 1;
+        }
+      });
+    }
+    return affected;
+  };
+
+  const getSpeechBubbles = (): NpcSpeechBubble[] => {
+    const out: NpcSpeechBubble[] = [];
+    for (const n of npcs) {
+      if (n.speechTimer > 0 && n.speechText) {
+        out.push({
+          id: n.info.id,
+          name: n.info.name,
+          text: n.speechText,
+          x: n.info.x,
+          y: n.detectiveRig ? 2.55 : 2.28,
+          z: n.info.z,
+          tone: n.speechTone,
+        });
+      }
+    }
+    return out;
+  };
+
+  const getChasingCount = () => npcs.filter((n) => n.chaseTimer > 0).length;
+
+  const update = (
+    dt: number,
+    elapsed: number,
+    playerX: number,
+    playerZ: number,
+    playerIsDriving = false,
+    onCaught?: (npc: WorldNpcInfo) => void
+  ) => {
+    // Update NPCs (chase mode / sidewalk patrol / return home + gentle pin hover)
     for (let i = 0; i < npcs.length; i++) {
       const n = npcs[i];
       let movingNorm = 0;
 
-      if (n.facingOverrideTimer > 0) {
+      if (n.speechTimer > 0) n.speechTimer = Math.max(0, n.speechTimer - dt);
+      if (n.chaseCooldown > 0) n.chaseCooldown = Math.max(0, n.chaseCooldown - dt);
+
+      if (n.chaseTimer > 0) {
+        n.chaseTimer = Math.max(0, n.chaseTimer - dt);
+        const dx = playerX - n.info.x;
+        const dz = playerZ - n.info.z;
+        const dist = Math.hypot(dx, dz);
+
+        if (dist > 62 || n.chaseTimer <= 0) {
+          n.chaseTimer = 0;
+          n.speechText = 'Chạy nhanh ghê... tha đó!';
+          n.speechTimer = 2.6;
+          n.speechTone = 'info';
+          if (n.pinMat) n.pinMat.color.set(n.originalPinColor);
+        } else if (!playerIsDriving && dist < 1.35 && n.chaseCooldown <= 0) {
+          // Caught the player! Playful bonk/chan!
+          n.chaseTimer = 0;
+          n.chaseCooldown = 2.5;
+          n.speechText = 'Bắt được rồi nha! Bớt gáy đi!';
+          n.speechTimer = 3.5;
+          n.speechTone = 'angry';
+          if (n.pinMat) n.pinMat.color.set(n.originalPinColor);
+          n.detectiveRig?.setGesture('TAUNT_CHAN', 1.2);
+          onCaught?.(n.info);
+        } else {
+          // Sprint aggressively toward player (slightly slower than player Shift sprint!)
+          const chaseSpeed = 5.15 + (i % 3) * 0.25;
+          const step = Math.min(Math.max(0, dist - 0.9), chaseSpeed * dt);
+          if (dist > 0.05) {
+            n.info.x += (dx / dist) * step;
+            n.info.z += (dz / dist) * step;
+            n.group.position.set(n.info.x, 0, n.info.z);
+            const targetYaw = Math.atan2(dx, dz);
+            let diff = ((targetYaw - n.group.rotation.y + Math.PI) % (Math.PI * 2)) - Math.PI;
+            if (diff < -Math.PI) diff += Math.PI * 2;
+            n.group.rotation.y += diff * Math.min(1, dt * 11);
+            movingNorm = 1.2;
+          }
+          if (n.pinMat) {
+            n.pinMat.color.set(Math.floor(elapsed * 8) % 2 === 0 ? '#ef4444' : '#facc15');
+          }
+        }
+      } else if (n.facingOverrideTimer > 0) {
         n.facingOverrideTimer = Math.max(0, n.facingOverrideTimer - dt);
         let diff = ((n.baseYaw - n.group.rotation.y + Math.PI) % (Math.PI * 2)) - Math.PI;
         if (diff < -Math.PI) diff += Math.PI * 2;
@@ -818,7 +1073,6 @@ export function createBeikaNpcSystem(
         const distPlayer = Math.hypot(playerX - n.info.x, playerZ - n.info.z);
 
         if (distPlayer < 2.2) {
-          // Politely pause if player is standing right in front of them
           movingNorm = 0;
         } else if (dist < 0.45) {
           n.waypointIdx = (n.waypointIdx + 1) % n.waypoints.length;
@@ -835,10 +1089,25 @@ export function createBeikaNpcSystem(
           movingNorm = 0.65;
         }
       } else {
-        // Subtle idle look toward base yaw
-        let diff = ((n.baseYaw - n.group.rotation.y + Math.PI) % (Math.PI * 2)) - Math.PI;
-        if (diff < -Math.PI) diff += Math.PI * 2;
-        n.group.rotation.y += diff * Math.min(1, dt * 5);
+        // Walk back home peacefully if displaced by a chase
+        const hdx = n.homeX - n.info.x;
+        const hdz = n.homeZ - n.info.z;
+        const hDist = Math.hypot(hdx, hdz);
+        if (hDist > 0.6) {
+          const step = Math.min(hDist, 2.5 * dt);
+          n.info.x += (hdx / hDist) * step;
+          n.info.z += (hdz / hDist) * step;
+          n.group.position.set(n.info.x, 0, n.info.z);
+          const targetYaw = Math.atan2(hdx, hdz);
+          let diff = ((targetYaw - n.group.rotation.y + Math.PI) % (Math.PI * 2)) - Math.PI;
+          if (diff < -Math.PI) diff += Math.PI * 2;
+          n.group.rotation.y += diff * Math.min(1, dt * 7);
+          movingNorm = 0.7;
+        } else {
+          let diff = ((n.baseYaw - n.group.rotation.y + Math.PI) % (Math.PI * 2)) - Math.PI;
+          if (diff < -Math.PI) diff += Math.PI * 2;
+          n.group.rotation.y += diff * Math.min(1, dt * 5);
+        }
       }
 
       if (n.detectiveRig) {
@@ -850,8 +1119,9 @@ export function createBeikaNpcSystem(
       // Bob floating indicator pin subtly
       for (const child of n.group.children) {
         if (child.userData.isNpcPin) {
-          child.position.y = (child.userData.baseY as number) + Math.sin(elapsed * 3.2 + i) * 0.08;
-          child.rotation.y = elapsed * 1.8 + i;
+          const bounceSpeed = n.chaseTimer > 0 ? 11.0 : 3.2;
+          child.position.y = (child.userData.baseY as number) + Math.sin(elapsed * bounceSpeed + i) * 0.08;
+          child.rotation.y = elapsed * (n.chaseTimer > 0 ? 6.0 : 1.8) + i;
         }
       }
     }
@@ -911,6 +1181,9 @@ export function createBeikaNpcSystem(
     getNpcRadarPoints,
     findNearestNpc,
     focusNpcOnPoint,
+    triggerGestureReaction,
+    getSpeechBubbles,
+    getChasingCount,
     update,
     dispose,
   };
